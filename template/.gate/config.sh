@@ -1,0 +1,39 @@
+# shellcheck shell=bash disable=SC2034
+# The only file under .gate/ that is meant to differ between projects.
+# Every *_PATHS value is an extended regex over repository paths; empty matches
+# nothing.
+
+# Base branch to compare with. Empty: origin's default branch.
+BASE_BRANCH=""
+
+# The checks CI would run. Use `area REGEX` to run them only when those paths
+# changed, `step` to title them and `need` for required tools. A failing command
+# stops the review. Until configured, the review fails on purpose.
+checks() {
+  echo "No checks configured: edit checks() in .gate/config.sh" >&2
+  return 1
+  # if area '^src/'; then
+  #   need npm
+  #   step "Lint and tests"
+  #   npm run lint
+  #   npm test
+  # fi
+}
+
+# Extra files that decide what gets checked, beyond the built-in list in
+# test-guard.sh (linter, type checker, test runner configs, ...).
+GATE_PATHS=""
+
+# Fast path: code that is low risk (screens, styles). Documentation and tests
+# always qualify.
+LOW_RISK_PATHS=""
+FAST_MAX_LINES=40
+# A file holding any of these gets the full gate (case-insensitive).
+DANGEROUS_CALLS='innerHTML|dangerouslySetInnerHTML|eval\(|exec\(|launchUrl|location\.|window\.open|document\.cookie|(local|session)Storage'
+
+# Reviewer routing, REVIEW.md section 3.
+CODE_PATHS='\.(go|rs|py|rb|php|java|kt|swift|dart|cs|c|cc|cpp|h|[cm]?[jt]sx?|vue|svelte|sh|sql)$'
+SECURITY_PATHS='auth|session|token|passw|secret|login|account|permission|middleware|ratelimit|cors|upload|share|redact|telemetry|admin|delete'
+DATA_PATHS='migration|schema|repositor|queries|database|outbox|queue|worker|cache|\.sql$'
+CONTRACT_PATHS='handler|controller|route|openapi|swagger|\.proto$|graphql|model|dto|locales'
+DELIVERY_PATHS='^\.github/|Dockerfile|compose.*\.ya?ml$|Makefile$|\.tf$|config|\.env\.example$|(go\.(mod|sum)|package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lock|Cargo\.(toml|lock)|pubspec\.(yaml|lock)|requirements.*\.txt|pyproject\.toml|uv\.lock|poetry\.lock|Gemfile(\.lock)?|pom\.xml|build\.gradle(\.kts)?)$'

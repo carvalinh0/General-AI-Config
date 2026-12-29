@@ -1,0 +1,51 @@
+name: Test guard
+
+# `pull_request_target`, so the workflow, the checker and its config come from
+# the base branch: a pull request cannot rewrite the rules that judge it. Its
+# commits are fetched to be compared, never checked out or run. The
+# `allow-test-changes` label turns a failure into a warning.
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch the proposed commits
+        env:
+          TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags origin "pull/$NUMBER/head"
+
+      - name: No test removed or skipped
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          ALLOWED: ${{ contains(github.event.pull_request.labels.*.name, 'allow-test-changes') }}
+        run: |
+          status=0
+          bash .gate/test-guard.sh "$BASE" "$HEAD" > guard.txt || status=$?
+          cat guard.txt
+          { echo '```'; cat guard.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -ne 0 ] && [ "$ALLOWED" = true ]; then
+            echo "::warning::Tests removed or skipped, allowed by the allow-test-changes label."
+            exit 0
+          fi
+          exit "$status"

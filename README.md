@@ -1,0 +1,103 @@
+# General-AI-Config
+
+A generic AI agent configuration for any repository, new or existing.
+
+## Install
+
+From the root of your repository:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/carvalinh0/General-AI-Config/main/install.sh | bash
+```
+
+Or pass the path: `... | bash -s -- /path/to/repo`. `REF=<branch or tag>` installs another version.
+
+While this repository is private, that URL returns 404. With an authenticated [GitHub CLI](https://cli.github.com/):
+
+```bash
+gh api repos/carvalinh0/General-AI-Config/contents/install.sh -H 'Accept: application/vnd.github.raw' | bash
+```
+
+Nothing is overwritten: a file that already exists and differs gets the new version beside it, as `<file>.agent-config-new`.
+
+Then open your agent in the repository and ask it to **use the adopt-agent-config skill**. It fills in the project's commands and paths, merges existing files, and asks before activating the hook:
+
+```bash
+git config core.hooksPath .gate/hooks   # once per clone
+```
+
+On the first push or pull request that adds the gate, the guard flags the new files themselves. That is expected: review them and run `ALLOW_TEST_CHANGES=1 git push`.
+
+## What gets installed
+
+| File | Role |
+|---|---|
+| `AGENTS.md` | behavior rules and the "Project" section |
+| `REVIEW.md` | verification gate, fast path and reviewer prompts |
+| `.gate/config.sh` | the project's checks and paths |
+| `.gate/review.sh` | runs the guard and checks, lists the reviewers |
+| `.gate/test-guard.sh` | blocks removed or skipped tests and changes to the gate or instructions |
+| `.gate/hooks/pre-push` | runs the review before a push |
+| `.gate/test.sh` | the gate's own tests |
+| `.agents/skills/` | skills: adoption and code cleanup |
+| `.claude/`, `GEMINI.md`, `.qwen/`, `.continue/`, `.aider.conf.yml` | pointers to the general files; `.claude/` also holds permissions |
+| `.github/workflows/` | test guard, project checks and script linting in CI |
+
+## Compatibility
+
+| Agent | Instructions | Skills |
+|---|---|---|
+| Antigravity, Codex, OpenCode | `AGENTS.md` | `.agents/skills/` |
+| GitHub Copilot, Devin Desktop (Windsurf), Kiro, Zed, Amp, Roo Code, Warp, Factory Droid | `AGENTS.md` | `.agents/skills/` |
+| Claude Code | `.claude/CLAUDE.md` imports `AGENTS.md` | pointers in `.claude/skills/` |
+| Cline | `AGENTS.md` | pointers in `.claude/skills/` |
+| Gemini CLI | `GEMINI.md` imports `AGENTS.md` | `.agents/skills/` |
+| Qwen Code | `.qwen/settings.json` loads `AGENTS.md` | `.agents/skills/` |
+| Aider | `.aider.conf.yml` loads `AGENTS.md` | none |
+| Junie | `AGENTS.md` | none |
+| Continue | `.continue/rules/agents.md` points to `AGENTS.md` (not verified) | none |
+| Cursor | `AGENTS.md` (not verified) | not verified |
+
+Without skills, ask the agent to follow `.agents/skills/<name>/SKILL.md`.
+
+Based on each vendor's documentation, not tested with the agents. Another agent joins the same way: one file that points to `AGENTS.md`.
+
+The permissions in `.claude/settings.json` apply to Claude Code only. What applies to every agent is the `pre-push` hook (skippable with `--no-verify`) and CI. On GitHub, CI blocks a merge only if the checks are required on the branch.
+
+## Recommended tools (optional)
+
+Both are by [Fabio Akita](https://github.com/akitaonrails). The template neither installs nor requires them: without them, decisions and lessons live in `AGENTS.md`, `docs/` and `git log`. They are installed per machine, not per repository.
+
+### [ai-memory](https://github.com/akitaonrails/ai-memory): memory across sessions and agents
+
+Linux, macOS and WSL2 (native Windows is experimental). MIT license.
+
+```bash
+curl -fsSL https://github.com/akitaonrails/ai-memory/releases/latest/download/install.sh | sh
+ai-memory setup    # shows the plan and asks first
+```
+
+- A `.ai-memory.toml` at the root is optional. If you create one, commit it; the template ships none because the names are per project.
+- The memory is local: a lesson the team needs goes in `AGENTS.md`.
+
+### [ai-jail](https://github.com/akitaonrails/ai-jail): sandbox for the agent
+
+Linux and macOS; on Windows, inside WSL2. GPL-3.0 license. Linux needs `bubblewrap`.
+
+```bash
+sudo apt install bubblewrap        # Debian/Ubuntu
+cargo install --locked ai-jail     # or the .deb from the release
+ai-jail claude                     # the first run reviews the access
+```
+
+- The network is off by default. Open it with `--network`, or only some hosts with `--allow-host`.
+- Per-project policy lives in `~/.config/ai-jail/`, outside the repository: there is nothing to commit.
+- It is not a barrier against hostile code. By default the agent can read and write `~/.claude`, and `--github` and `--docker` grant broad access.
+- Inside the jail, `review.sh` may have no network or Docker. The check then fails: run it outside or open the access, without weakening the check.
+- To reach ai-memory from a jail with a filtered network there is `--forward-port <server port>` (combination not tested).
+
+## Requirements
+
+bash 4+, git 2.31+, curl, tar, and python3 (only for `package.json`). The workflows are for GitHub Actions; the test guard one takes effect only once it is on the base branch.
+
+Until `checks()` is configured, `review.sh` fails on purpose.

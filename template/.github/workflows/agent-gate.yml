@@ -1,0 +1,23 @@
+name: Agent gate
+
+on:
+  push:
+    branches: [main, master]
+    paths: ['.gate/**', '.github/**']
+  pull_request:
+    paths: ['.gate/**', '.github/**']
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The gate's own cases
+        run: bash .gate/test.sh
+
+      - name: Lint the scripts
+        run: shellcheck -x -P .gate .gate/*.sh .gate/hooks/pre-push

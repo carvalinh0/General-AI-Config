@@ -6,6 +6,8 @@
 #
 # Editing or adding tests is not flagged. Usage: test-guard.sh <base> <head>
 set -euo pipefail
+# Bytes, so that invalid text cannot hide a line from grep.
+export LC_ALL=C
 
 # shellcheck source=config.sh
 . "$(dirname "$0")/config.sh"
@@ -26,7 +28,7 @@ is_test() {
 }
 
 is_gate_config() {
-  local pattern='^(\.github/(workflows|scripts)/|\.(gate|agents|claude|qwen|continue)/|\.aider\.conf\.yml$)|(^|/)(AGENTS|CLAUDE|GEMINI|REVIEW)\.md$|(^|/)((GNUm|M|m)akefile(\.sh)?|\.golangci\.ya?ml|analysis_options\.yaml|eslint\.config\.[cm]?[jt]s|\.eslintrc[^/]*|(jest|vitest|playwright)\.config\.[cm]?[jt]s|tsconfig[^/]*\.json|pytest\.ini|tox\.ini|conftest\.py)$'
+  local pattern='^(\.github/(workflows|scripts|actions)/|\.(gate|agents|claude|qwen|continue)/|\.aider\.conf\.yml$)|(^|/)(AGENTS|CLAUDE|GEMINI|REVIEW)\.md$|(^|/)((GNUm|M|m)akefile(\.sh)?|\.golangci\.ya?ml|analysis_options\.yaml|eslint\.config\.[cm]?[jt]s|\.eslintrc[^/]*|(jest|vitest|vite|playwright)\.config\.([cm]?[jt]s|json)|\.gitattributes|setup\.cfg|tsconfig[^/]*\.json|pytest\.ini|tox\.ini|conftest\.py)$'
   [[ $1 =~ $pattern ]] || { [ -n "$GATE_PATHS" ] && [[ $1 =~ $GATE_PATHS ]]; }
 }
 
@@ -48,7 +50,7 @@ case_pattern() {
 }
 
 count_cases() {
-  git show "$1:$2" | grep -cE "$(case_pattern "$2")" || true
+  git show "$1:$2" | grep -acE "$(case_pattern "$2")" || true
 }
 
 compare_cases() {
@@ -60,12 +62,14 @@ compare_cases() {
   fi
 }
 
-# Most changes to a package.json only move dependencies: only scripts count.
-package_scripts() {
+# Most changes to these files only move dependencies: only the parts that decide
+# what runs count. A missing file has none.
+settings_of() {
   git cat-file -e "$1:$2" 2>/dev/null || {
     echo '{}'
     return
   }
+  # A parser that cannot read the file fails, and that is reported.
   git show "$1:$2" | python3 -I -c '
 import json, sys
 
@@ -75,16 +79,33 @@ def unique(pairs):
         sys.exit("duplicate key")
     return dict(pairs)
 
-print(json.dumps(json.load(sys.stdin, object_pairs_hook=unique).get("scripts", {}), sort_keys=True))'
+if sys.argv[1] == "pyproject.toml":
+    import tomllib
+    data = tomllib.loads(sys.stdin.buffer.read().decode()).get("tool", {})
+    keys = ("pytest", "coverage", "ruff", "mypy", "pyright", "tox", "poe", "taskipy")
+else:
+    data = json.load(sys.stdin, object_pairs_hook=unique)
+    keys = ("scripts", "jest", "vitest", "eslintConfig")
+
+print(json.dumps({k: data[k] for k in keys if k in data}, sort_keys=True, default=str))' "${2##*/}"
 }
 
-compare_scripts() {
+compare_settings() {
   local before after
-  if ! before=$(package_scripts "$base" "$1") || ! after=$(package_scripts "$head" "$2"); then
-    report "$2: package.json cannot be read"
+  # A rename keeps the name that says how to read it.
+  if ! before=$(settings_of "$base" "$1") || ! after=$(settings_of "$head" "$2"); then
+    report "$2: cannot be read"
     return
   fi
-  [ "$before" = "$after" ] || report "$2: package.json scripts changed"
+  [ "$before" = "$after" ] || report "$2: changes what gets checked"
+}
+
+has_settings() {
+  local name
+  for name; do
+    case ${name##*/} in package.json | pyproject.toml) return 0 ;; esac
+  done
+  return 1
 }
 
 check_file() {
@@ -92,8 +113,8 @@ check_file() {
   if is_gate_config "$old" || is_gate_config "$new"; then
     report "$new: changes what gets checked"
   fi
-  if [ "${old##*/}" = package.json ] || [ "${new##*/}" = package.json ]; then
-    compare_scripts "$old" "$new"
+  if has_settings "$old" "$new"; then
+    compare_settings "$old" "$new"
   fi
   is_test "$old" || return 0
   case $status in
@@ -103,7 +124,16 @@ check_file() {
         report "$old: test file deleted"
       fi
       ;;
-    M* | R*) compare_cases "$old" "$new" ;;
+    M*) compare_cases "$old" "$new" ;;
+    R*)
+      if is_test "$new"; then
+        compare_cases "$old" "$new"
+      else
+        report "$old: test file renamed to $new, where it no longer runs"
+      fi
+      ;;
+    T*) report "$old: test file replaced by a symlink or submodule" ;;
+    *) report "$old: unexpected change to a test file ($status)" ;;
   esac
 }
 
@@ -123,9 +153,9 @@ check_added_skips() {
     is_test "$file" || continue
     while IFS= read -r line; do
       report "$file: skip added: $line"
-    done < <(GIT_LITERAL_PATHSPECS=1 git diff -U0 "$base" "$head" -- "$file" |
-      grep -E '^\+' | grep -vE '^\+\+\+ ' | cut -c2- | grep -E "$pattern" || true)
-  done < <(git diff -z --name-only --diff-filter=AMR "$base" "$head")
+    done < <(GIT_LITERAL_PATHSPECS=1 git diff --text --no-ext-diff --no-textconv -U0 "$base" "$head" -- "$file" |
+      grep -aE '^\+' | grep -avE '^\+\+\+ ' | cut -c2- | grep -aE "$pattern" || true)
+  done < <(git diff -z --name-only --diff-filter=AMRT "$base" "$head")
 }
 
 check_changed_files

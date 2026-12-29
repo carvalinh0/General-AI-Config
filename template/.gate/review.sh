@@ -136,7 +136,7 @@ fast_path() {
 }
 
 reviewer() {
-  if matches "$1" "$scratch/changed"; then echo "  - $2"; fi
+  if [ -n "$1" ] && grep -qiE "$1" "$scratch/changed"; then echo "  - $2"; fi
 }
 
 list_reviewers() {

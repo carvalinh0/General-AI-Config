@@ -34,7 +34,7 @@ FULL=1 bash .gate/review.sh   # everything: before a release or after a large me
 
 It runs the test guard, the checks in `.gate/config.sh` for the areas touched, then lists the reviewers.
 
-- If the test guard fails because the change is meant to remove a test or edit the gate or the agent instructions, **ask the user**. Only then run with `ALLOW_TEST_CHANGES=1`, add the `allow-test-changes` label and say why in the pull request. A new removal is asked about again.
+- If the test guard fails because the change is meant to remove a test or edit the gate or the agent instructions, **ask the user**. Only then run with `ALLOW_TEST_CHANGES=1`, add the `allow-test-changes` label and say why in the pull request. The label approves only the commits there when it is added: after a new push, ask again before re-adding it.
 - Never make a check pass by skipping a test, silencing a linter or loosening a config, without the user's approval.
 - Send long output to a file. Piping through `grep` or `tail` hides the exit code, and `test ; commit` commits a red suite: use `&&`.
 

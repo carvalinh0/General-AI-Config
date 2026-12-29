@@ -129,4 +129,38 @@ setup
 mkdir .qwen && echo '{}' >.qwen/settings.json
 expect "an edit to an agent pointer fails" 1 "changes what gets checked" guard
 
+setup
+echo 'x = 1' >src/LoginController.java
+expect "reviewer paths ignore case" 0 "- Security" review
+
+setup
+printf '@pytest.mark.skip\n\0\n' >>src/test_x.py
+expect "a skip in a binary-looking file fails" 1 "skip added" guard
+
+setup
+rm src/test_x.py && ln -s /dev/null src/test_x.py
+expect "a test turned into a symlink fails" 1 "test file replaced" guard
+
+setup
+mv src/test_x.py src/x.py
+expect "a test renamed out of discovery fails" 1 "no longer runs" guard
+
+for file in .github/actions/a/action.yml setup.cfg jest.config.json vite.config.ts .gitattributes; do
+  setup
+  mkdir -p "$(dirname "$file")" && echo x >"$file"
+  expect "a change to $file fails" 1 "changes what gets checked" guard
+done
+
+setup
+echo '{"jest": {"testMatch": []}}' >package.json
+expect "test settings in package.json fail" 1 "package.json" guard
+
+setup
+printf '[tool.pytest.ini_options]\ntestpaths = []\n' >pyproject.toml
+expect "test settings in pyproject.toml fail" 1 "pyproject.toml" guard
+
+setup
+printf '[project]\nname = "x"\n' >pyproject.toml
+expect "other pyproject.toml changes pass" 0 "No test was removed" guard
+
 exit "$failed"

@@ -98,6 +98,6 @@ ai-jail claude                     # the first run reviews the access
 
 ## Requirements
 
-bash 4+, git 2.31+, curl, tar, and python3 (only for `package.json`). The workflows are for GitHub Actions; the test guard one takes effect only once it is on the base branch.
+bash 4+, git 2.31+, curl, tar, and python3 (only for `package.json` and `pyproject.toml`; 3.11+ for the latter). The workflows are for GitHub Actions; the test guard one takes effect only once it is on the base branch.
 
 Until `checks()` is configured, `review.sh` fails on purpose.

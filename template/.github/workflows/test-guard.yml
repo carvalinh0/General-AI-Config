@@ -2,8 +2,10 @@ name: Test guard
 
 # `pull_request_target`, so the workflow, the checker and its config come from
 # the base branch: a pull request cannot rewrite the rules that judge it. Its
-# commits are fetched to be compared, never checked out or run. The
-# `allow-test-changes` label turns a failure into a warning.
+# commits are fetched to be compared, never checked out or run.
+#
+# Adding the `allow-test-changes` label turns a failure into a warning, for the
+# commits there at that moment. After a new push, remove it and add it again.
 
 on:
   pull_request_target:
@@ -38,7 +40,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
-          ALLOWED: ${{ contains(github.event.pull_request.labels.*.name, 'allow-test-changes') }}
+          ALLOWED: ${{ github.event.action == 'labeled' && github.event.label.name == 'allow-test-changes' }}
         run: |
           status=0
           bash .gate/test-guard.sh "$BASE" "$HEAD" > guard.txt || status=$?

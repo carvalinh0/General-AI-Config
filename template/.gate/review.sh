@@ -13,10 +13,16 @@ set -euo pipefail
 
 root=$(git rev-parse --show-toplevel)
 cd "$root"
+cleanup() { :; }
 # shellcheck source=config.sh
 . .gate/config.sh
 scratch=$(mktemp -d)
-trap 'rm -rf "$scratch"' EXIT
+# shellcheck disable=SC2329 # invoked by the EXIT trap below.
+on_exit() {
+  cleanup || true
+  rm -rf "$scratch"
+}
+trap on_exit EXIT
 
 step() { printf '\n==> %s\n' "$*"; }
 need() {
@@ -133,6 +139,7 @@ small() {
 fast_path() {
   local docs='\.(md|mdx|txt)$|(^|/)(tests?|__tests__|spec)/.*\.(go|rs|py|rb|php|java|kt|swift|dart|cs|[cm]?[jt]sx?)$|(_test\.(go|dart|py|rb|exs)|_spec\.rb|Tests?\.(java|kt|cs|php|swift)|\.(test|spec)\.[cm]?[jt]sx?|(^|/)test_[^/]*\.py)$'
   local rules='(^|/)(AGENTS|CLAUDE|GEMINI|REVIEW)\.md$|^\.(claude|agents|gate|qwen|continue)/|^\.aider\.conf\.yml$|(^|/)requirements[^/]*\.txt$'
+  [ -z "${NON_CODE_PATHS:-}" ] || docs="$docs|$NON_CODE_PATHS"
   [ "${FULL:-}" != 1 ] || {
     full_gate "FULL=1"
     return

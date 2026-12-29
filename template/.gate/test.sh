@@ -23,6 +23,7 @@ setup() {
 checks() { :; }
 BASE_BRANCH=""
 GATE_PATHS=""
+NON_CODE_PATHS=""
 LOW_RISK_PATHS='^src/ui/'
 FAST_MAX_LINES=40
 DANGEROUS_CALLS='innerHTML|subprocess|child_process|os\.(system|popen)|pickle\.loads?|yaml\.(unsafe_)?load\(|\.raw\('
@@ -289,5 +290,22 @@ for file in bunfig.toml .husky/pre-push biome.json .prettierrc prettier.config.m
   mkdir -p "$(dirname "$file")" && echo x >"$file"
   expect "a change to $file fails" 1 "changes what gets checked" guard
 done
+
+setup
+git checkout -q main
+printf "NON_CODE_PATHS='^locales/'\n" >>.gate/config.sh
+git commit -qam non-code
+git checkout -q change && git merge -q main
+mkdir locales && seq 60 >locales/en.json
+expect "NON_CODE_PATHS takes the fast path" 0 "Fast path" review
+
+setup
+cat >>.gate/config.sh <<CONF
+checks() { return 1; }
+cleanup() { touch "$tmp/cleaned"; }
+CONF
+git commit -qam cleanup
+rm -f "$tmp/cleaned"
+ALLOW_TEST_CHANGES=1 expect "cleanup runs on failure" 1 "cleanup ran" bash -c 'BASE=main bash .gate/review.sh; rc=$?; [ -f "'"$tmp"'/cleaned" ] && echo "cleanup ran"; exit "$rc"'
 
 exit "$failed"

@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# Installing, then updating from a newer template, in throwaway directories.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+failed=0
+
+check() {
+  local name=$1
+  shift
+  if "$@"; then
+    echo "ok   $name"
+  else
+    echo "FAIL $name"
+    failed=1
+  fi
+}
+# shellcheck disable=SC2329
+holds() { [ -f "$1" ] && [ "$(cat "$1")" = "$2" ]; }
+# shellcheck disable=SC2329
+absent() { [ ! -e "$1" ]; }
+# shellcheck disable=SC2329
+refused() { ! run 2>/dev/null; }
+
+# A copy of the installer beside a small template, to change between runs.
+src=$tmp/src dest=$tmp/dest
+mkdir -p "$src/template/.gate" "$dest"
+cp "$here/install.sh" "$src/"
+for f in same changed custom both gone gone-custom deleted; do
+  echo v1 >"$src/template/$f"
+done
+echo v1 >"$src/template/.gate/script.sh"
+run() { bash "$src/install.sh" "$dest" >"$tmp/out"; }
+
+run
+check "installs" holds "$dest/changed" v1
+check "records what it installed" test -s "$dest/.gate/manifest"
+
+echo mine >"$dest/custom"
+echo mine >"$dest/both"
+echo mine >"$dest/gone-custom"
+rm "$dest/deleted"
+for f in changed both deleted; do echo v2 >"$src/template/$f"; done
+rm "$src/template/gone" "$src/template/gone-custom"
+echo v1 >"$src/template/new"
+run
+
+check "updates an untouched file" holds "$dest/changed" v2
+check "adds a new file" holds "$dest/new" v1
+check "keeps a customised file the template did not change" holds "$dest/custom" mine
+check "without a copy beside it" absent "$dest/custom.agent-config-new"
+check "keeps a customised file the template changed" holds "$dest/both" mine
+check "with the new version beside it" holds "$dest/both.agent-config-new" v2
+check "removes an untouched file the template dropped" absent "$dest/gone"
+check "keeps a customised one" holds "$dest/gone-custom" mine
+check "does not bring back a deleted file" absent "$dest/deleted"
+
+cp "$dest/.gate/manifest" "$tmp/before"
+run
+check "a second run changes nothing" cmp -s "$tmp/before" "$dest/.gate/manifest"
+check "and says so" grep -q "Already up to date" "$tmp/out"
+
+printf 'v2\r\n' >"$dest/changed"
+echo v3 >"$src/template/changed"
+run
+check "CRLF alone is not a customisation" holds "$dest/changed" v3
+
+echo victim >"$tmp/victim"
+printf '%s  ../victim\n' "$(echo victim | git hash-object --stdin)" >>"$dest/.gate/manifest"
+run
+check "ignores a manifest path outside the repository" holds "$tmp/victim" victim
+
+# Links in the repository must never lead a write or a delete outside it.
+fresh() {
+  rm -rf "$dest" "$tmp/out-dir" "$src/template"
+  mkdir -p "$dest" "$tmp/out-dir" "$src/template/.gate" "$src/template/sub"
+  echo v1 >"$src/template/file"
+  echo v1 >"$src/template/sub/inner"
+  echo v1 >"$src/template/.gate/script.sh"
+  echo keep >"$tmp/victim"
+}
+
+fresh
+ln -s "$tmp/victim" "$dest/file"
+run
+check "does not write through a linked file" holds "$tmp/victim" keep
+check "and says why" grep -q "symlink" "$tmp/out"
+
+fresh
+ln -s "$tmp/created" "$dest/file"
+run
+check "does not create the target of a dangling link" absent "$tmp/created"
+
+fresh
+ln -s "$tmp/out-dir" "$dest/sub"
+run
+check "does not write into a linked directory" absent "$tmp/out-dir/inner"
+
+fresh
+run
+rm "$src/template/sub/inner"
+rmdir "$src/template/sub"
+mv "$dest/sub/inner" "$tmp/out-dir/inner"
+rmdir "$dest/sub"
+ln -s "$tmp/out-dir" "$dest/sub"
+run
+check "does not delete through a linked directory" holds "$tmp/out-dir/inner" v1
+
+fresh
+echo mine >"$dest/file"
+ln -s "$tmp/victim" "$dest/file.agent-config-new"
+run
+check "replaces a link where the new version goes" holds "$tmp/victim" keep
+
+fresh
+mkdir "$dest/.gate"
+ln -s "$tmp/victim" "$dest/.gate/manifest"
+check "refuses a linked manifest" refused
+check "without writing through it" holds "$tmp/victim" keep
+
+fresh
+ln -s "$tmp/out-dir" "$dest/.gate"
+check "refuses a linked .gate" refused
+check "without writing into it" absent "$tmp/out-dir/manifest"
+
+exit "$failed"

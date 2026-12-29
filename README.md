@@ -18,7 +18,7 @@ While this repository is private, that URL returns 404. With an authenticated [G
 gh api repos/carvalinh0/General-AI-Config/contents/install.sh -H 'Accept: application/vnd.github.raw' | bash
 ```
 
-Nothing is overwritten: a file that already exists and differs gets the new version beside it, as `<file>.agent-config-new`.
+A file of yours is never overwritten: if it already exists and differs, the template's version goes beside it, as `<file>.agent-config-new`.
 
 Then open your agent in the repository and ask it to **use the adopt-agent-config skill**. It fills in the project's commands and paths, merges existing files, and asks before activating the hook:
 
@@ -27,6 +27,22 @@ git config core.hooksPath .gate/hooks   # once per clone
 ```
 
 On the first push or pull request that adds the gate, the guard flags the new files themselves. That is expected: review them and run `ALLOW_TEST_CHANGES=1 git push`.
+
+## Update
+
+Run the install command again, then review the diff. `.gate/manifest` records what was delivered (commit it):
+
+| Your file | Template | Result |
+|---|---|---|
+| untouched | changed | updated in place |
+| changed | unchanged | kept |
+| changed | changed | kept, new version in `<file>.agent-config-new` |
+| deleted | any | stays deleted |
+| untouched | removed | removed |
+
+Ask your agent to use the adopt-agent-config skill to merge the `.agent-config-new` files. An update changes the gate, so the push and the pull request need the same approval as the first one.
+
+A repository installed before the manifest existed gets every differing file as `.agent-config-new` on its first update.
 
 ## What gets installed
 
@@ -63,6 +79,10 @@ Without skills, ask the agent to follow `.agents/skills/<name>/SKILL.md`.
 Based on each vendor's documentation, not tested with the agents. Another agent joins the same way: one file that points to `AGENTS.md`.
 
 The permissions in `.claude/settings.json` apply to Claude Code only. What applies to every agent is the `pre-push` hook (skippable with `--no-verify`) and CI. On GitHub, CI blocks a merge only if the checks are required on the branch.
+
+## What the guard does not do
+
+The test guard compares file names and text. It catches the careless shortcut of an agent (deleting a test, adding a skip, loosening a config), not someone set on getting around it, and its lists of files and patterns are not complete. Human review of the pull request is still the real barrier.
 
 ## Recommended tools (optional)
 

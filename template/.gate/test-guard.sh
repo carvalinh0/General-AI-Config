@@ -27,8 +27,32 @@ is_test() {
   [[ $1 =~ $pattern || $1 =~ $dirs ]]
 }
 
+# The language of a file the runner finds by its name, empty otherwise.
+named_test() {
+  local name=${1##*/}
+  case $name in
+    *_test.go) echo go ;;
+    *_test.dart) echo dart ;;
+    test_*.py | *_test.py) echo py ;;
+    *_test.rb | *_spec.rb) echo rb ;;
+    *_test.exs) echo exs ;;
+    *.test.[jt]s | *.spec.[jt]s | *.test.[jt]sx | *.spec.[jt]sx | *.test.[cm][jt]s | *.spec.[cm][jt]s) echo js ;;
+    *Test.java | *Tests.java | *Test.kt | *Tests.kt) echo jvm ;;
+    *Test.cs | *Tests.cs) echo cs ;;
+    *Test.php) echo php ;;
+    *Test.swift | *Tests.swift) echo swift ;;
+  esac
+}
+
+# Whether the runner still finds a renamed test.
+still_runs() {
+  local kind
+  kind=$(named_test "$1")
+  is_test "$2" && { [ -z "$kind" ] || [ "$(named_test "$2")" = "$kind" ]; }
+}
+
 is_gate_config() {
-  local pattern='^(\.github/(workflows|scripts|actions)/|\.(gate|agents|claude|qwen|continue)/|\.aider\.conf\.yml$)|(^|/)(AGENTS|CLAUDE|GEMINI|REVIEW)\.md$|(^|/)((GNUm|M|m)akefile(\.sh)?|\.golangci\.ya?ml|analysis_options\.yaml|eslint\.config\.[cm]?[jt]s|\.eslintrc[^/]*|(jest|vitest|vite|playwright)\.config\.([cm]?[jt]s|json)|\.gitattributes|setup\.cfg|tsconfig[^/]*\.json|pytest\.ini|tox\.ini|conftest\.py)$'
+  local pattern='^(\.github/(workflows|scripts|actions)/|\.(gate|agents|claude|qwen|continue)/|\.aider\.conf\.yml$)|(^|/)(AGENTS|CLAUDE|GEMINI|REVIEW)\.md$|(^|/)((GNUm|M|m)akefile(\.sh)?|\.golangci\.ya?ml|analysis_options\.yaml|eslint\.config\.[cm]?[jt]s|\.eslintrc[^/]*|(jest|vitest|vite|playwright)\.config\.([cm]?[jt]s|json)|\.gitattributes|setup\.cfg|tsconfig[^/]*\.json|\.?pytest\.(ini|toml)|\.?ruff\.toml|\.?mypy\.ini|\.coveragerc|pyrightconfig\.json|\.(mocharc|nycrc|c8rc)(\.[a-z]+)?|tox\.ini|conftest\.py)$'
   [[ $1 =~ $pattern ]] || { [ -n "$GATE_PATHS" ] && [[ $1 =~ $GATE_PATHS ]]; }
 }
 
@@ -62,8 +86,8 @@ compare_cases() {
   fi
 }
 
-# Most changes to these files only move dependencies: only the parts that decide
-# what runs count. A missing file has none.
+# Most changes to these files only move dependencies, which do not count. A
+# missing file has no settings.
 settings_of() {
   git cat-file -e "$1:$2" 2>/dev/null || {
     echo '{}'
@@ -79,33 +103,38 @@ def unique(pairs):
         sys.exit("duplicate key")
     return dict(pairs)
 
+# Everything but dependencies and metadata: an unknown tool fails closed.
+def without(table, *names):
+    return {k: v for k, v in table.items() if k not in names}
+
+about = ("name", "version", "description", "authors", "license", "keywords", "homepage", "repository")
 if sys.argv[1] == "pyproject.toml":
     import tomllib
     data = tomllib.loads(sys.stdin.buffer.read().decode()).get("tool", {})
-    keys = ("pytest", "coverage", "ruff", "mypy", "pyright", "tox", "poe", "taskipy")
+    if "poetry" in data:
+        data["poetry"] = without(data["poetry"], "dependencies", "dev-dependencies", "group", *about)
+    if "uv" in data:
+        data["uv"] = without(data["uv"], "dev-dependencies", "sources", "index")
+    data = {k: v for k, v in data.items() if v}
 else:
-    data = json.load(sys.stdin, object_pairs_hook=unique)
-    keys = ("scripts", "jest", "vitest", "eslintConfig")
+    data = without(json.load(sys.stdin, object_pairs_hook=unique), *about,
+                   "author", "contributors", "bugs", "private", "funding", "files", "publishConfig",
+                   "engines", "dependencies", "devDependencies", "peerDependencies",
+                   "peerDependenciesMeta", "optionalDependencies", "bundleDependencies")
 
-print(json.dumps({k: data[k] for k in keys if k in data}, sort_keys=True, default=str))' "${2##*/}"
+print(json.dumps(data, sort_keys=True, default=str))' "${2##*/}"
 }
 
+# A rename is a removal from one path and an addition to the other, so each path
+# is compared with itself.
 compare_settings() {
   local before after
-  # A rename keeps the name that says how to read it.
-  if ! before=$(settings_of "$base" "$1") || ! after=$(settings_of "$head" "$2"); then
-    report "$2: cannot be read"
+  case ${1##*/} in package.json | pyproject.toml) ;; *) return 0 ;; esac
+  if ! before=$(settings_of "$base" "$1") || ! after=$(settings_of "$head" "$1"); then
+    report "$1: cannot be read"
     return
   fi
-  [ "$before" = "$after" ] || report "$2: changes what gets checked"
-}
-
-has_settings() {
-  local name
-  for name; do
-    case ${name##*/} in package.json | pyproject.toml) return 0 ;; esac
-  done
-  return 1
+  [ "$before" = "$after" ] || report "$1: changes what gets checked"
 }
 
 check_file() {
@@ -113,9 +142,8 @@ check_file() {
   if is_gate_config "$old" || is_gate_config "$new"; then
     report "$new: changes what gets checked"
   fi
-  if has_settings "$old" "$new"; then
-    compare_settings "$old" "$new"
-  fi
+  compare_settings "$old"
+  [ "$old" = "$new" ] || compare_settings "$new"
   is_test "$old" || return 0
   case $status in
     D)
@@ -126,7 +154,7 @@ check_file() {
       ;;
     M*) compare_cases "$old" "$new" ;;
     R*)
-      if is_test "$new"; then
+      if still_runs "$old" "$new"; then
         compare_cases "$old" "$new"
       else
         report "$old: test file renamed to $new, where it no longer runs"
@@ -154,7 +182,7 @@ check_added_skips() {
     while IFS= read -r line; do
       report "$file: skip added: $line"
     done < <(GIT_LITERAL_PATHSPECS=1 git diff --text --no-ext-diff --no-textconv -U0 "$base" "$head" -- "$file" |
-      grep -aE '^\+' | grep -avE '^\+\+\+ ' | cut -c2- | grep -aE "$pattern" || true)
+      awk '/^diff --git /{h=0} /^@@/{h=1;next} h && /^\+/{print substr($0,2)}' | grep -aE "$pattern" || true)
   done < <(git diff -z --name-only --diff-filter=AMRT "$base" "$head")
 }
 

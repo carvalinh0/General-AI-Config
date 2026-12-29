@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Installs the agent configuration into a repository without overwriting
-# anything. A file that already exists and differs gets the template's version
-# beside it, as <file>.agent-config-new, for the adopt-agent-config skill.
+# Installs the agent configuration into a repository, or updates it: run the same
+# command again. .gate/manifest records what was delivered, so a file you have
+# not touched is updated in place. One you changed is never overwritten: if the
+# template changed too, its version goes beside it, as <file>.agent-config-new.
 #
 #   curl -fsSL https://raw.githubusercontent.com/carvalinh0/General-AI-Config/main/install.sh | bash
 #   ... | bash -s -- /path/to/repo
@@ -35,21 +36,87 @@ find_template() {
   [ -d "$src" ] || { echo "No template/ in $repo at ${REF:-main}" >&2; exit 1; }
 }
 
-copy_file() {
-  local rel=$1 target=$2/$1
-  mkdir -p "$(dirname "$target")"
-  if [ ! -e "$target" ]; then
-    cp -p "$src/$rel" "$target"
-    echo "added     $rel"
-  elif ! cmp -s "$src/$rel" "$target"; then
-    cp -p "$src/$rel" "$target.agent-config-new"
-    echo "exists    $rel  (see $rel.agent-config-new)"
+# Ignoring CR, or a CRLF checkout would look like a customisation.
+hash_of() { tr -d '\r' <"$1" | git hash-object --stdin; }
+
+# The hash delivered last time, empty if none.
+recorded() {
+  [ -f "$manifest" ] || return 0
+  awk -v path="$1" 'substr($0, index($0, "  ") + 2) == path { print $1 }' "$manifest"
+}
+
+report() {
+  printf '%-9s %s\n' "$1" "$2"
+  changes=$((changes + 1))
+}
+
+# Whether the path, or a directory on the way to it inside the repository, is a
+# symlink: following one could write or delete outside.
+linked() {
+  local path=$1 part rest=$2
+  while [ -n "$rest" ]; do
+    part=${rest%%/*}
+    path=$path/$part
+    [ ! -L "$path" ] || return 0
+    case $rest in */*) rest=${rest#*/} ;; *) rest= ;; esac
+  done
+  return 1
+}
+
+sync_file() {
+  local rel=$1 target=$2/$1 new old current
+  new=$(hash_of "$src/$rel")
+  old=$(recorded "$rel")
+  echo "$new  $rel" >>"$tmp/manifest"
+  if linked "$2" "$rel"; then
+    report skipped "$rel  (a symlink is in the way: compare it by hand)"
+    return
   fi
+  if [ ! -e "$target" ]; then
+    if [ -z "$old" ]; then
+      mkdir -p "$(dirname "$target")"
+      cp -p "$src/$rel" "$target"
+      report added "$rel"
+    elif [ "$old" != "$new" ]; then
+      report skipped "$rel  (deleted here, changed in the template)"
+    fi
+    return
+  fi
+  current=$(hash_of "$target")
+  if [ "$current" = "$new" ] || [ "$old" = "$new" ]; then
+    return
+  fi
+  if [ "$current" = "$old" ]; then
+    cp -p "$src/$rel" "$target"
+    report updated "$rel"
+  else
+    rm -f "$target.agent-config-new"
+    cp -p "$src/$rel" "$target.agent-config-new"
+    report conflict "$rel  (see $rel.agent-config-new)"
+  fi
+}
+
+# Files delivered before and no longer in the template.
+drop_removed() {
+  local dest=$1 old rel
+  [ -f "$manifest" ] || return 0
+  while read -r old rel; do
+    # The manifest is a file in the repository: never follow it outside.
+    case /$rel/ in //* | */../*) continue ;; esac
+    if [ -e "$src/$rel" ] || linked "$dest" "$rel" || [ ! -f "$dest/$rel" ]; then continue; fi
+    if [ "$(hash_of "$dest/$rel")" = "$old" ]; then
+      rm "$dest/$rel"
+      report removed "$rel"
+    else
+      report kept "$rel  (gone from the template, changed here)"
+    fi
+  done <"$manifest"
 }
 
 # Everything runs from here, so a download cut in half runs nothing.
 main() {
   local dest=${1:-.} file
+  command -v git >/dev/null || { echo "Missing tool: git" >&2; exit 1; }
   [ -d "$dest" ] || { echo "Not a directory: $dest" >&2; exit 1; }
   dest=$(cd "$dest" && pwd)
   if [ "$dest" = / ] || [ "$dest" = "${HOME:-}" ]; then
@@ -59,10 +126,23 @@ main() {
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   find_template
+  manifest=$dest/.gate/manifest
+  if linked "$dest" .gate/manifest; then
+    echo "Refusing to follow a symlink: $manifest" >&2
+    exit 1
+  fi
+  changes=0
   while IFS= read -r -d '' file; do
-    copy_file "${file#"$src"/}" "$dest"
+    sync_file "${file#"$src"/}" "$dest"
   done < <(find "$src" -type f -print0)
-  printf '\nDone. Open your agent in %s and ask it to use the adopt-agent-config skill.\n' "$dest"
+  drop_removed "$dest"
+  mkdir -p "$dest/.gate"
+  sort -k2 "$tmp/manifest" >"$manifest"
+  if [ "$changes" = 0 ]; then
+    echo "Already up to date."
+  else
+    printf '\nDone. Open your agent in %s and ask it to use the adopt-agent-config skill.\n' "$dest"
+  fi
 }
 
 main "$@"

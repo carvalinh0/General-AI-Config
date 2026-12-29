@@ -163,4 +163,52 @@ setup
 printf '[project]\nname = "x"\n' >pyproject.toml
 expect "other pyproject.toml changes pass" 0 "No test was removed" guard
 
+setup
+mkdir tests && mv src/test_x.py tests/x.py
+expect "a test renamed within a test directory fails" 1 "no longer runs" guard
+
+# commit_base <file> <content>: put a file in the base the change starts from.
+commit_base() {
+  git checkout -q main
+  mkdir -p "$(dirname "$1")" && printf '%s\n' "$2" >"$1"
+  git add -A && git commit -qm more
+  git checkout -q change && git merge -q main
+}
+
+setup
+commit_base package.json '{"scripts": {"test": "x"}}'
+mkdir old && mv package.json old/package.json
+expect "moving package.json away fails" 1 "changes what gets checked" guard
+
+setup
+commit_base draft.json '{"scripts": {"test": "true"}}'
+mv draft.json package.json
+expect "renaming a file into package.json fails" 1 "changes what gets checked" guard
+
+setup
+echo '{"mocha": {"spec": []}}' >package.json
+expect "settings of another runner fail" 1 "changes what gets checked" guard
+
+setup
+printf '[tool.hatch.envs.default.scripts]\ntest = "true"\n' >pyproject.toml
+expect "settings of another tool fail" 1 "changes what gets checked" guard
+
+setup
+echo '{"version": "2.0.0", "dependencies": {"a": "1"}}' >package.json
+expect "dependencies in package.json pass" 0 "No test was removed" guard
+
+setup
+printf '[tool.poetry.dependencies]\na = "1"\n' >pyproject.toml
+expect "dependencies in pyproject.toml pass" 0 "No test was removed" guard
+
+for file in pytest.toml .pytest.ini ruff.toml .ruff.toml mypy.ini .coveragerc pyrightconfig.json .mocharc.yml; do
+  setup
+  echo x >"$file"
+  expect "a change to $file fails" 1 "changes what gets checked" guard
+done
+
+setup
+printf '++ x; pytest.skip()\n' >>src/test_x.py
+expect "a skip on a line that looks like a header fails" 1 "skip added" guard
+
 exit "$failed"

@@ -71,7 +71,8 @@ A repository installed before the manifest existed gets every differing file as 
 | `.gate/test.sh` | the gate's own tests |
 | `.agents/skills/` | skills: adoption and code cleanup |
 | `.claude/`, `GEMINI.md`, `.qwen/`, `.continue/`, `.aider.conf.yml` | pointers to the general files; `.claude/` also holds permissions |
-| `.github/workflows/` | test guard, project checks and script linting in CI |
+| `.gate/ai-review.py` | the optional AI review of pull requests |
+| `.github/workflows/` | test guard, project checks, script linting and AI review in CI |
 
 ## Compatibility
 
@@ -97,6 +98,50 @@ The permissions in `.claude/settings.json` apply to Claude Code only. What appli
 ## What the guard does not do
 
 The test guard compares file names and text. It catches the careless shortcut of an agent (deleting a test, adding a skip, loosening a config), not someone set on getting around it, and its lists of files and patterns are not complete. It counts test cases, not what they assert: a test emptied of its assertions passes, and only the correctness reviewer can notice. Human review of the pull request is still the real barrier.
+
+## AI review on pull requests (optional)
+
+`.github/workflows/ai-review.yml` runs the reviewers of `REVIEW.md` on each pull request, chosen by the same rules as `review.sh`, and comments on the changed lines. It is off until you set it up, in the repository's Actions settings:
+
+| Setting | Kind | Value |
+|---|---|---|
+| `AI_REVIEW_PROVIDER` | variable | a name from the table below |
+| `AI_REVIEW_API_KEY` | secret | that provider's key |
+| `AI_REVIEW_MODEL` | variable | required where there is no default |
+| `AI_REVIEW_BASE_URL` | variable | only for `custom`, or another region |
+| `AI_REVIEW_FAIL_ON` | variable | `blocker` or `major` to fail the job; unset, it only comments |
+
+| Provider | Default model |
+|---|---|
+| `anthropic` | `claude-opus-5-6` |
+| `openai` | `gpt-6.3-astra` |
+| `google` | `gemini-4-carbon` |
+| `deepseek` | `deepseek-v4-pro` |
+| `zai` (GLM) | `glm-5.4` |
+| `moonshot` (Kimi) | `kimi-k3.1-pro` |
+| `mistral` | `mistral-large-4-0` |
+| `qwen` | `qwen4-max` |
+| `openrouter`, `groq` (Llama, Gemma and others) | none |
+| `ollama` (self-hosted runner), `custom` (any OpenAI-compatible server) | none |
+
+Model names change; set `AI_REVIEW_MODEL` when a default is retired. The requests were tested against a fake server, not against the providers.
+
+Know before turning it on:
+
+- The diff and the changed files are **sent to the provider**, and every push costs tokens on your key.
+- The model sees only the diff, the changed files and `AGENTS.md`, not the callers. It does not replace a human reviewer.
+- A pull request can try to talk the model into approving it. Nothing from it is executed and the model has no tools, but treat an empty review as weak evidence.
+- Pull requests from forks are not reviewed automatically: a maintainer runs the workflow with the pull request number. Their skipped job counts as passed, so do not rely on a required check for them.
+- With Ollama, the default context is small; set `OLLAMA_CONTEXT_LENGTH` to 64000 or more on the server.
+
+## Open-weight models
+
+DeepSeek, GLM, Kimi, Llama, Mistral and Gemma work in two places:
+
+- **In the editor or terminal:** through any agent above that lets you choose the model, such as OpenCode, Cline, Aider or Continue. Kimi Code and Mistral Vibe read `AGENTS.md` themselves (not verified in practice). Nothing extra to install.
+- **On pull requests:** through `ai-review.yml`, with the providers above.
+
+Smaller models follow long instructions less reliably: the hook and CI checks matter more with them.
 
 ## Recommended tools (optional)
 

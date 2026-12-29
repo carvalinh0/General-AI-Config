@@ -231,6 +231,14 @@ setup
 printf 'def test_c():\n    pass\n' >src/test_new.py
 expect "adding a test file passes" 0 "No test was removed" guard
 
+setup
+mkdir -p src/auth && echo 'x = 1' >src/auth/a.py
+git add -A && git commit -qm change
+expect "--reviewers names them for two commits" 0 "  - Security" bash .gate/review.sh --reviewers main HEAD
+expect "and nothing else" 0 "" bash -c '! bash .gate/review.sh --reviewers main HEAD | grep -qv "^  - [A-Z]"'
+# shellcheck disable=SC2016 # expanded by the inner shell
+expect "--reviewers names none on the fast path" 0 "" bash -c '[ -z "$(bash .gate/review.sh --reviewers main main)" ]'
+
 # The label approval, with a gh that keeps commit statuses in files.
 setup
 mkdir bin statuses

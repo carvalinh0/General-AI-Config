@@ -1,0 +1,55 @@
+name: AI review
+
+# Off until the repository variable AI_REVIEW_PROVIDER is set (see
+# .gate/ai-review.py for the providers), with the secret AI_REVIEW_API_KEY.
+# The diff and changed files are sent to that provider.
+#
+# `pull_request_target`, so the script and the prompts come from the base branch.
+# Nothing from the pull request is checked out or run. Pull requests from forks
+# would spend your key, so a maintainer starts those by hand (Actions, "Run
+# workflow", with the number). There is no `labeled` trigger on purpose: a job
+# skipped by another label would count as passed and hide an earlier failure.
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    if: >-
+      vars.AI_REVIEW_PROVIDER != '' && (github.event_name == 'workflow_dispatch' ||
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Review
+        env:
+          AI_REVIEW_PROVIDER: ${{ vars.AI_REVIEW_PROVIDER }}
+          AI_REVIEW_MODEL: ${{ vars.AI_REVIEW_MODEL }}
+          AI_REVIEW_BASE_URL: ${{ vars.AI_REVIEW_BASE_URL }}
+          AI_REVIEW_FAIL_ON: ${{ vars.AI_REVIEW_FAIL_ON }}
+          AI_REVIEW_API_KEY: ${{ secrets.AI_REVIEW_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr || github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          [[ $PR_NUMBER =~ ^[0-9]+$ ]] || { echo "Not a pull request number" >&2; exit 1; }
+          read -r base head < <(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.base.sha + " " + .head.sha')
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags origin "pull/$PR_NUMBER/head"
+          python3 -I .gate/ai-review.py "$base" "$head"

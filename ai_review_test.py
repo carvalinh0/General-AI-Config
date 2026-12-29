@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""ai-review.py against a fake model and a fake GitHub, in a throwaway repository."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+seen = []
+reply = {}
+failed = False
+
+
+class Fake(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        seen.append((self.path, {k.lower(): v for k, v in self.headers.items()}, body))
+        if "/pulls/" in self.path:
+            answer = {}
+        elif self.path.endswith("/messages"):
+            answer = {"stop_reason": reply["stop"] or "end_turn", "content": [{"type": "text", "text": reply["text"]}]}
+        else:
+            answer = {"choices": [{"finish_reason": reply["stop"] or "stop", "message": {"content": reply["text"]}}]}
+        data = json.dumps(answer).encode()
+        self.send_response(reply["status"])
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+url = f"http://127.0.0.1:{server.server_port}"
+
+
+def sh(*args, cwd):
+    return subprocess.run(args, cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def commit(repo, files):
+    for name, content in files.items():
+        path = os.path.join(repo, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as file:
+            file.write(content)
+    sh("git", "add", "-A", cwd=repo)
+    sh("git", "-c", "user.email=t@e", "-c", "user.name=t", "commit", "-qm", "c", cwd=repo)
+    return sh("git", "rev-parse", "HEAD", cwd=repo)
+
+
+def review(change, finding=None, text=None, stop=None, status=200, **env):
+    seen.clear()
+    findings = [finding] if finding else []
+    reply.update(text=json.dumps({"findings": findings}) if text is None else text, stop=stop, status=status)
+    with tempfile.TemporaryDirectory() as repo:
+        shutil.copytree(os.path.join(HERE, "template"), repo, dirs_exist_ok=True)
+        sh("git", "init", "-q", "-b", "main", cwd=repo)
+        base = commit(repo, {"src/core.py": "a = 1\n"})
+        sh("git", "checkout", "-qb", "change", cwd=repo)
+        head = commit(repo, change)
+        sh("git", "checkout", "-q", "main", cwd=repo)
+        settings = {
+            "PATH": os.environ["PATH"], "AI_REVIEW_PROVIDER": "openai", "AI_REVIEW_API_KEY": "k",
+            "AI_REVIEW_BASE_URL": url, "GITHUB_API_URL": url, "REPO": "o/r", "PR_NUMBER": "7", "GH_TOKEN": "t",
+        }
+        settings.update(env)
+        return subprocess.run(
+            [sys.executable, "-I", ".gate/ai-review.py", base, head],
+            cwd=repo, env=settings, capture_output=True, text=True,
+        )
+
+
+def check(name, condition, result=None):
+    global failed
+    print(("ok   " if condition else "FAIL ") + name)
+    if not condition:
+        failed = True
+        if result:
+            print(result.stdout + result.stderr)
+
+
+def models():
+    return [s for s in seen if "/pulls/" not in s[0]]
+
+
+def posted():
+    return [s[2] for s in seen if "/pulls/" in s[0]]
+
+
+CODE = {"src/core.py": "a = 1\nb = a / 0\n"}
+BUG = {"severity": "blocker", "file": "src/core.py", "line": 2, "title": "divides by zero", "scenario": "s"}
+
+r = review(CODE, BUG)
+path, headers, body = models()[0]
+check("an OpenAI-compatible request", path == "/chat/completions" and headers["authorization"] == "Bearer k"
+      and body["model"] == "gpt-6.3-astra" and "max_completion_tokens" in body, r)
+check("the role prompt comes from REVIEW.md", "Role: correctness reviewer" in body["messages"][0]["content"], r)
+check("the model sees the diff and the file", "+b = a / 0" in body["messages"][1]["content"]
+      and "2\tb = a / 0" in body["messages"][1]["content"], r)
+check("a finding on a changed line is an inline comment",
+      r.returncode == 0 and posted()[0]["comments"][0]["line"] == 2 and posted()[0]["event"] == "COMMENT", r)
+
+r = review(CODE, {**BUG, "line": 99, "title": "@team ![x](http://e/x) <img>"})
+summary = posted()[0]["body"]
+check("a finding elsewhere goes to the summary", not posted()[0]["comments"] and "src/core.py" in summary, r)
+check("mentions, images and HTML are defused", "@team" not in summary and "![" not in summary and "<img" not in summary, r)
+
+r = review(CODE, BUG, AI_REVIEW_PROVIDER="anthropic")
+path, headers, body = models()[0]
+check("an Anthropic request", path == "/messages" and headers["x-api-key"] == "k"
+      and body["model"] == "claude-opus-5-6" and body["fallbacks"] == "default" and r.returncode == 0, r)
+
+for name in ("google", "deepseek", "zai", "moonshot", "mistral", "qwen"):
+    r = review(CODE, AI_REVIEW_PROVIDER=name)
+    check(f"{name} has a default model", r.returncode == 0 and models()[0][2]["model"], r)
+for name in ("openrouter", "groq", "ollama", "custom"):
+    r = review(CODE, AI_REVIEW_PROVIDER=name, AI_REVIEW_MODEL="meta-llama/x")
+    check(f"{name} takes the model it is given", r.returncode == 0 and models()[0][2]["model"] == "meta-llama/x", r)
+
+r = review({"src/auth.py": "x = 1\n"})
+check("a sensitive path adds the security reviewer", len(models()) == 2
+      and any("Role: security reviewer" in m[2]["messages"][0]["content"] for m in models()), r)
+
+r = review({"README.md": "text\n"})
+check("documentation asks no model", r.returncode == 0 and not seen, r)
+
+r = review(CODE, text='<think>{"findings": 1}</think>```json\n{"findings": []}\n```')
+check("an answer wrapped in reasoning and fences is read", r.returncode == 0 and posted(), r)
+
+r = review({"src/core.py": "a = 1\nrun(evil)  # \0\n"})
+sent = models()[0][2]["messages"][1]["content"]
+check("a NUL byte hides nothing", sent.count("run(evil)") == 2 and "\0" not in sent, r)
+
+r = review({"src/core.py": "a = 1\nb = 2\n", "logo.png": "PNG\0data"})
+check("an image is left out and named", "PNG" not in models()[0][2]["messages"][1]["content"]
+      and "logo.png" in posted()[0]["body"], r)
+
+r = review(CODE, BUG, AI_REVIEW_FAIL_ON="major")
+check("can fail the job on severe findings", r.returncode == 1 and posted(), r)
+
+for name, options in {
+    "an answer without findings": {"text": "looks good"},
+    "a cut answer": {"stop": "length"},
+    "an API error": {"status": 500},
+    "a missing key": {"AI_REVIEW_API_KEY": ""},
+    "an unknown provider": {"AI_REVIEW_PROVIDER": "nope"},
+    "a diff too large to read": {},
+}.items():
+    change = {"src/core.py": "x = 1\n" * 200_000} if "large" in name else CODE
+    r = review(change, **options)
+    check(f"{name} is not a pass", r.returncode != 0 and not posted() and "not run" in r.stderr, r)
+
+server.shutdown()
+sys.exit(1 if failed else 0)

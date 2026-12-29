@@ -7,6 +7,8 @@
 #        BASE=<ref> review.sh
 #        FULL=1 review.sh     every area, whatever changed
 #        ALLOW_TEST_CHANGES=1 the test guard warns instead of failing
+#        review.sh --reviewers <base> <head>
+#                             only names the reviewers, for ai-review.py
 set -euo pipefail
 
 root=$(git rev-parse --show-toplevel)
@@ -148,12 +150,32 @@ list_reviewers() {
   fi
   step "$reason"
   step "Reviewers REVIEW.md requires for these paths"
+  print_reviewers
+}
+
+print_reviewers() {
   reviewer "$CODE_PATHS" "Correctness and regression"
   reviewer "$SECURITY_PATHS" "Security"
   reviewer "$DATA_PATHS" "Data, migrations and concurrency"
   reviewer "$CONTRACT_PATHS" "Contract and compatibility"
   reviewer "$DELIVERY_PATHS" "Delivery"
 }
+
+# The changed paths between merge_base and snapshot.
+list_changed() {
+  # -z, or git quotes an unusual path and it matches no selector.
+  throwaway git diff -z --name-only --no-renames "$merge_base" "$snapshot" | tr '\0' '\n' >"$scratch/changed"
+}
+
+if [ "${1:-}" = --reviewers ]; then
+  merge_base=$(git merge-base "$2" "$3")
+  objects=$(git rev-parse --path-format=absolute --git-path objects)
+  mkdir "$scratch/objects"
+  snapshot=$3
+  list_changed
+  fast_path >/dev/null || print_reviewers
+  exit 0
+fi
 
 if git remote get-url origin >/dev/null 2>&1; then
   git fetch -q origin || echo "warning: could not fetch; the base may be stale" >&2
@@ -162,8 +184,7 @@ base=${BASE:-${BASE_BRANCH:-$(default_base)}}
 merge_base=$(git merge-base "$base" HEAD)
 objects=$(git rev-parse --path-format=absolute --git-path objects)
 snapshot_tree
-# -z, or git quotes an unusual path and it matches no selector.
-throwaway git diff -z --name-only --no-renames "$merge_base" "$snapshot" | tr '\0' '\n' >"$scratch/changed"
+list_changed
 
 guard
 checks

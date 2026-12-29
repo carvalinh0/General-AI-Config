@@ -2,6 +2,11 @@
 
 Versions follow [semantic versioning](https://semver.org). While the version is 0.x, a minor release may require manual steps; they are listed under it.
 
+## 0.3.0 - 2026-12-29
+
+- Optional AI review of pull requests (`ai-review.yml`) with Anthropic, OpenAI, Google, DeepSeek, Z.ai, Moonshot, Mistral, Qwen, OpenRouter, Groq, Ollama or any OpenAI-compatible server. Off until `AI_REVIEW_PROVIDER` is set.
+- `review.sh --reviewers <base> <head>` names the reviewers for two commits.
+
 ## 0.2.1 - 2026-12-29
 
 - **Fixes 0.1.0 and 0.2.0:** adding a new test file no longer fails the test guard.

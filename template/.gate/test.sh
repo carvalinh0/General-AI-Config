@@ -143,7 +143,7 @@ expect "a test turned into a symlink fails" 1 "test file replaced" guard
 
 setup
 mv src/test_x.py src/x.py
-expect "a test renamed out of discovery fails" 1 "no longer runs" guard
+expect "a test renamed out of discovery fails" 1 "test file renamed" guard
 
 for file in .github/actions/a/action.yml setup.cfg jest.config.json vite.config.ts .gitattributes; do
   setup
@@ -165,7 +165,7 @@ expect "other pyproject.toml changes pass" 0 "No test was removed" guard
 
 setup
 mkdir tests && mv src/test_x.py tests/x.py
-expect "a test renamed within a test directory fails" 1 "no longer runs" guard
+expect "a test renamed within a test directory fails" 1 "test file renamed" guard
 
 # commit_base <file> <content>: put a file in the base the change starts from.
 commit_base() {
@@ -210,5 +210,21 @@ done
 setup
 printf '++ x; pytest.skip()\n' >>src/test_x.py
 expect "a skip on a line that looks like a header fails" 1 "skip added" guard
+
+setup
+printf '[tool.ruff]\n' >pyproject.toml
+expect "an empty tool table fails" 1 "changes what gets checked" guard
+
+for name in _x_test.go x_windows_test.go testdata/x_test.go; do
+  setup
+  commit_base src/x_test.go 'func TestA(t *testing.T) {}'
+  mkdir -p "src/$(dirname "$name")" && mv src/x_test.go "src/$name"
+  expect "renaming a test to $name fails" 1 "test file renamed" guard
+done
+
+setup
+commit_base src/lib.rs 'fn a() {}'
+mv src/lib.rs src/core.rs
+expect "renaming a Rust file without tests passes" 0 "No test was removed" guard
 
 exit "$failed"

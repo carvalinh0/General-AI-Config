@@ -27,36 +27,12 @@ is_test() {
   [[ $1 =~ $pattern || $1 =~ $dirs ]]
 }
 
-# The language of a file the runner finds by its name, empty otherwise.
-named_test() {
-  local name=${1##*/}
-  case $name in
-    *_test.go) echo go ;;
-    *_test.dart) echo dart ;;
-    test_*.py | *_test.py) echo py ;;
-    *_test.rb | *_spec.rb) echo rb ;;
-    *_test.exs) echo exs ;;
-    *.test.[jt]s | *.spec.[jt]s | *.test.[jt]sx | *.spec.[jt]sx | *.test.[cm][jt]s | *.spec.[cm][jt]s) echo js ;;
-    *Test.java | *Tests.java | *Test.kt | *Tests.kt) echo jvm ;;
-    *Test.cs | *Tests.cs) echo cs ;;
-    *Test.php) echo php ;;
-    *Test.swift | *Tests.swift) echo swift ;;
-  esac
-}
-
-# Whether the runner still finds a renamed test.
-still_runs() {
-  local kind
-  kind=$(named_test "$1")
-  is_test "$2" && { [ -z "$kind" ] || [ "$(named_test "$2")" = "$kind" ]; }
-}
-
 is_gate_config() {
   local pattern='^(\.github/(workflows|scripts|actions)/|\.(gate|agents|claude|qwen|continue)/|\.aider\.conf\.yml$)|(^|/)(AGENTS|CLAUDE|GEMINI|REVIEW)\.md$|(^|/)((GNUm|M|m)akefile(\.sh)?|\.golangci\.ya?ml|analysis_options\.yaml|eslint\.config\.[cm]?[jt]s|\.eslintrc[^/]*|(jest|vitest|vite|playwright)\.config\.([cm]?[jt]s|json)|\.gitattributes|setup\.cfg|tsconfig[^/]*\.json|\.?pytest\.(ini|toml)|\.?ruff\.toml|\.?mypy\.ini|\.coveragerc|pyrightconfig\.json|\.(mocharc|nycrc|c8rc)(\.[a-z]+)?|tox\.ini|conftest\.py)$'
   [[ $1 =~ $pattern ]] || { [ -n "$GATE_PATHS" ] && [[ $1 =~ $GATE_PATHS ]]; }
 }
 
-# Counted per file, so a test moved to another file is flagged too.
+# Counted per file, so a case moved to another file is flagged too.
 case_pattern() {
   case $1 in
     *.go) printf '%s\n' '^func (Test|Fuzz|Benchmark|Example)|\.Run\(' ;;
@@ -115,7 +91,10 @@ if sys.argv[1] == "pyproject.toml":
         data["poetry"] = without(data["poetry"], "dependencies", "dev-dependencies", "group", *about)
     if "uv" in data:
         data["uv"] = without(data["uv"], "dev-dependencies", "sources", "index")
-    data = {k: v for k, v in data.items() if v}
+    # Only what stripping emptied: a bare [tool.x] changes how x behaves.
+    for k in ("poetry", "uv"):
+        if data.get(k) == {}:
+            del data[k]
 else:
     data = without(json.load(sys.stdin, object_pairs_hook=unique), *about,
                    "author", "contributors", "bugs", "private", "funding", "files", "publishConfig",
@@ -146,20 +125,18 @@ check_file() {
   [ "$old" = "$new" ] || compare_settings "$new"
   is_test "$old" || return 0
   case $status in
-    D)
-      # Rust tests live beside the code: a deleted file without tests is fine.
+    D | R*)
+      # Which new names and places a runner still picks up differs per tool, so
+      # every rename counts. Rust tests live beside the code: a file without
+      # tests is fine.
       if [[ $old != *.rs ]] || [ "$(count_cases "$base" "$old")" -gt 0 ]; then
-        report "$old: test file deleted"
+        case $status in
+          D) report "$old: test file deleted" ;;
+          *) report "$old: test file renamed to $new" ;;
+        esac
       fi
       ;;
     M*) compare_cases "$old" "$new" ;;
-    R*)
-      if still_runs "$old" "$new"; then
-        compare_cases "$old" "$new"
-      else
-        report "$old: test file renamed to $new, where it no longer runs"
-      fi
-      ;;
     T*) report "$old: test file replaced by a symlink or submodule" ;;
     *) report "$old: unexpected change to a test file ($status)" ;;
   esac

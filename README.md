@@ -132,6 +132,7 @@ Know before turning it on:
 - The model sees only the diff, the changed files and `AGENTS.md`, not the callers. It does not replace a human reviewer.
 - A pull request can try to talk the model into approving it. Nothing from it is executed and the model has no tools, but treat an empty review as weak evidence.
 - Pull requests from forks are not reviewed automatically: a maintainer runs the workflow with the pull request number. That run does not report on the pull request's commit, so a required `review` check keeps a fork pull request waiting for an administrator.
+- Required checks do not hold back someone with write access: a workflow on their branch can report a check under any name. Keep a required human review for that.
 - The checks are named `guard`, `checks` and `review` only for pull requests into the default branch, so require those names there. If your pull requests go into another branch, set the repository variable `GATE_BRANCH` to it.
 - With Ollama, the default context is small; set `OLLAMA_CONTEXT_LENGTH` to 64000 or more on the server.
 

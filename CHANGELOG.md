@@ -2,6 +2,10 @@
 
 Versions follow [semantic versioning](https://semver.org). While the version is 0.x, a minor release may require manual steps; they are listed under it.
 
+## 0.3.3 - 2026-12-29
+
+- A manual AI review is named `review (manual)`: started on any branch, for any pull request, it could put a passing `review` on that branch's commit.
+
 ## 0.3.2 - 2026-12-29
 
 Manual step: if your required checks guard a branch other than the default one, set the repository variable `GATE_BRANCH` to it.

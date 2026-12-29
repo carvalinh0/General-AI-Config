@@ -11,7 +11,8 @@ name: AI review
 # is `review` only for a pull request of this repository into the default branch
 # (or the variable GATE_BRANCH), and there it always runs: drafts, title and
 # body edits included, each costing tokens. Pull requests from forks would spend
-# your key: a maintainer starts those by hand (Actions, "Run workflow").
+# your key: a maintainer starts those by hand (Actions, "Run workflow"). A manual
+# run reports on the branch it was started from, so it never counts as `review`.
 
 on:
   pull_request_target:
@@ -30,8 +31,9 @@ permissions:
 jobs:
   review:
     name: >-
-      ${{ (github.event_name == 'workflow_dispatch' || github.event.pull_request.base.ref == (vars.GATE_BRANCH || github.event.repository.default_branch) &&
-      github.event.pull_request.head.repo.full_name == github.repository) && 'review' ||
+      ${{ github.event_name == 'workflow_dispatch' && 'review (manual)' ||
+      github.event.pull_request.base.ref == (vars.GATE_BRANCH || github.event.repository.default_branch) &&
+      github.event.pull_request.head.repo.full_name == github.repository && 'review' ||
       format('review (not gating: {0})', github.event.pull_request.base.ref) }}
     if: vars.AI_REVIEW_PROVIDER != ''
     runs-on: ubuntu-latest

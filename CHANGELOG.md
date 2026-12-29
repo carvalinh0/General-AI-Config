@@ -2,6 +2,19 @@
 
 Versions follow [semantic versioning](https://semver.org). While the version is 0.x, a minor release may require manual steps; they are listed under it.
 
+## 0.6.0 - 2026-12-29
+
+- `review.sh`: optional `cleanup()` hook runs on exit (even on failure) before removing `$scratch`, and `NON_CODE_PATHS` exempts non-code files such as locales from `FAST_MAX_LINES`.
+- `config.sh`: narrow `share` in `SECURITY_PATHS` so `shared/` directories no longer trigger a false positive.
+- `test.sh`: isolate the gate's own cases from a project's customized `CODE_PATHS`, `SECURITY_PATHS` and `DANGEROUS_CALLS`.
+- `test-guard.sh`: protect `.husky/`, `bunfig.toml`, `biome.json`, `.prettierrc*` and `prettier.config.*` by default.
+- `adopt-agent-config`: ask whether to keep or remove `gate-checks.yml` when CI already runs the same checks, and offer to consolidate legacy gate scripts.
+
+## 0.5.0 - 2026-12-29
+
+- Templates (`AGENTS.md`, `REVIEW.md`, `.gate/config.sh`) are project-agnostic instead of API-centric.
+- `adopt-agent-config` classifies the repository, specializes the rules and reviewer checklists to the project's domain, and asks explicitly about `ai-memory`, the `pre-push` hook and `ai-review.yml`.
+
 ## 0.4.1 - 2026-12-29
 
 - The project is now called dotgate. GitHub redirects the old address, so earlier installs keep updating; the file names in your repository do not change.

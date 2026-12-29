@@ -6,6 +6,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 failed=0
+# No terminal, or running this from one would stop at the agent prompt.
+export INSTALL_TTY=$tmp/no-terminal
 
 check() {
   local name=$1
@@ -157,5 +159,60 @@ check "says which version it came from" grep -q "v0.9.0 -> v0.10.0" "$tmp/out"
 REF=main piped
 check "REF picks something else" holds "$dest/.gate/version" main
 check "ignores a template/ in the current directory" absent "$dest/theirs"
+
+# Choosing the agents.
+fresh
+mkdir -p "$src/template/.claude" "$src/template/.qwen" "$src/template/.continue"
+for f in AGENTS.md GEMINI.md .aider.conf.yml .claude/CLAUDE.md .qwen/settings.json .continue/agents.md; do
+  echo v1 >"$src/template/$f"
+done
+choose() { bash "$src/install.sh" "$@" "$dest" >"$tmp/out" 2>&1; }
+reset() { rm -rf "$dest" && mkdir "$dest"; }
+# shellcheck disable=SC2329
+only_claude() {
+  [ -f "$dest/.claude/CLAUDE.md" ] && [ -f "$dest/AGENTS.md" ] && absent "$dest/GEMINI.md" &&
+    absent "$dest/.qwen" && absent "$dest/.continue" && absent "$dest/.aider.conf.yml"
+}
+
+reset && choose
+check "without a terminal, installs every agent" test -f "$dest/GEMINI.md" -a -f "$dest/.claude/CLAUDE.md"
+reset && choose --agents claude
+check "installs only the chosen agents" only_claude
+check "remembers the choice" holds "$dest/.gate/agents" claude
+choose
+check "an update keeps the choice" only_claude
+choose --agents gemini,qwen
+check "adds the newly chosen" test -f "$dest/GEMINI.md" -a -f "$dest/.qwen/settings.json"
+check "removes the dropped, if untouched" absent "$dest/.claude/CLAUDE.md"
+echo mine >"$dest/GEMINI.md"
+choose --agents none
+check "keeps a dropped file that was customised" holds "$dest/GEMINI.md" mine
+check "none leaves the general files" test -f "$dest/AGENTS.md" -a ! -e "$dest/.qwen/settings.json"
+
+# The checkbox list, fed the keys a terminal would send.
+keys() {
+  reset
+  printf '%b' "$1" >"$tmp/tty"
+  INSTALL_TTY=$tmp/tty choose
+}
+# shellcheck disable=SC2329
+picked() { keys "$1" && holds "$dest/.gate/agents" "$2"; }
+check "Enter keeps every agent checked" picked '\n' "claude gemini qwen aider continue"
+check "space unchecks the current one" picked ' \n' "gemini qwen aider continue"
+check "arrows move" picked '\e[B \e[B\e[B\e[A \n' "claude aider continue"
+check "j, k and numbers work too" picked 'jj k 5\n' "claude aider"
+check "a unchecks all" picked 'a\n' none
+check "a again checks all" picked 'aa\n' "claude gemini qwen aider continue"
+check "draws the boxes" grep -q '\[x\] claude' "$tmp/out"
+keys ' \n'
+check "and the empty ones" grep -q '\[ \] claude' "$tmp/out"
+# shellcheck disable=SC2329
+gone() { ! keys ' ' && absent "$dest/AGENTS.md"; }
+check "a terminal that closes installs nothing" gone
+
+# shellcheck disable=SC2329
+rejected() { ! choose --agents cluade && absent "$dest/AGENTS.md"; }
+reset
+check "an unknown agent installs nothing" rejected
 
 exit "$failed"

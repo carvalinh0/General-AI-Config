@@ -12,6 +12,26 @@ curl -fsSL https://raw.githubusercontent.com/carvalinh0/General-AI-Config/main/i
 
 It installs the latest release. Or pass the path: `... | bash -s -- /path/to/repo`. `REF=<branch or tag>` installs something else, such as `REF=main` for unreleased changes (set it on `bash`, after the pipe).
 
+### Choosing the agents
+
+The installer asks which agents you use that need files of their own: `claude`, `gemini`, `qwen`, `aider`, `continue`. Antigravity, Codex, Copilot, Cursor and the others read `AGENTS.md`, so there is nothing to choose for them.
+
+```
+> [x] claude
+  [x] gemini
+  [ ] qwen
+  [ ] aider
+  [ ] continue
+```
+
+Arrows (or `j`/`k`) move, space or the number checks a box, `a` checks all or none, Enter confirms. All start checked. To skip the question:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/carvalinh0/General-AI-Config/main/install.sh | bash -s -- --agents claude,gemini
+```
+
+`all` and `none` work too. The choice is saved in `.gate/agents` and reused on updates. Run again with another list to change it: files of a dropped agent are removed if you have not touched them.
+
 A file of yours is never overwritten: if it already exists and differs, the template's version goes beside it, as `<file>.agent-config-new`.
 
 Then open your agent in the repository and ask it to **use the adopt-agent-config skill**. It fills in the project's commands and paths, merges existing files, and asks before activating the hook:

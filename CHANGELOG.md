@@ -2,6 +2,10 @@
 
 Versions follow [semantic versioning](https://semver.org). While the version is 0.x, a minor release may require manual steps; they are listed under it.
 
+## 0.2.0 - 2026-12-28
+
+- The installer asks which agents to install files for, with a checkbox list, or takes `--agents`. Updates of an earlier install keep all of them.
+
 ## 0.1.0 - 2026-12-28
 
 First release.

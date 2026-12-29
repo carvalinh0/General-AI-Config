@@ -2,6 +2,11 @@
 
 Versions follow [semantic versioning](https://semver.org). While the version is 0.x, a minor release may require manual steps; they are listed under it.
 
+## 0.3.4 - 2026-12-29
+
+- `gate-checks` failed on every run on GitHub, where the runner has no git identity for the snapshot commit.
+- The workflows use `actions/checkout@v7`: `v4` runs on a deprecated Node.js.
+
 ## 0.3.3 - 2026-12-29
 
 - A manual AI review is named `review (manual)`: started on any branch, for any pull request, it could put a passing `review` on that branch's commit.

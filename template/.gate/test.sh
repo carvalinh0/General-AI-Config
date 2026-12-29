@@ -257,6 +257,15 @@ setup
 mkdir -p auth && echo 'os.system(input())' >"auth/$(printf '\377').go"
 expect "a path that is not UTF-8 gets the full gate" 0 "Security" env LANG=C.UTF-8 LC_ALL=C.UTF-8 bash .gate/review.sh
 
+# A CI runner has no git identity.
+setup
+git config --unset user.email
+git config --unset user.name
+git config user.useConfigOnly true
+mkdir -p src/ui && echo x >src/ui/a.txt
+expect "no git identity is needed" 0 "" env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL \
+  -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL -u EMAIL GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null bash .gate/review.sh
+
 for name in src/ui/a_spec.rb src/ui/b_test.exs src/ui/CartTest.java; do
   setup
   mkdir -p src/ui && seq 60 >"$name"

@@ -63,7 +63,10 @@ snapshot_tree() {
   mkdir "$scratch/objects"
   GIT_INDEX_FILE=$index throwaway git add -A
   tree=$(GIT_INDEX_FILE=$index throwaway git write-tree)
-  snapshot=$(throwaway git commit-tree "$tree" -p HEAD -m "review snapshot")
+  # A name of its own: a CI runner has none configured.
+  snapshot=$(GIT_AUTHOR_NAME=review GIT_AUTHOR_EMAIL=review@localhost \
+    GIT_COMMITTER_NAME=review GIT_COMMITTER_EMAIL=review@localhost \
+    throwaway git commit-tree "$tree" -p HEAD -m "review snapshot")
 }
 
 guard() {

@@ -2,6 +2,14 @@
 
 Versions follow [semantic versioning](https://semver.org). While the version is 0.x, a minor release may require manual steps; they are listed under it.
 
+## 0.4.0 - 2026-12-29
+
+- AI review reads the commits of the event that started it, not whatever the pull request holds by then.
+- Cheaper and faster: the diff comes before the reviewer's role, so prompt caches serve it again, and the reviewers after the first run together. A busy provider is retried.
+- A new run no longer repeats a comment on the same line, and posts nothing when a reviewed commit has nothing new.
+- `agent-gate` checks that `ai-review.py` compiles.
+- The README is a short introduction; the details are in `docs/`.
+
 ## 0.3.4 - 2026-12-29
 
 - `gate-checks` failed on every run on GitHub, where the runner has no git identity for the snapshot commit.

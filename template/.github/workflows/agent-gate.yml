@@ -20,4 +20,6 @@ jobs:
         run: bash .gate/test.sh
 
       - name: Lint the scripts
-        run: shellcheck -x -P .gate .gate/*.sh .gate/hooks/pre-push
+        run: |
+          shellcheck -x -P .gate .gate/*.sh .gate/hooks/pre-push
+          [ ! -f .gate/ai-review.py ] || python3 -m py_compile .gate/ai-review.py

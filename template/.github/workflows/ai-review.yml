@@ -54,10 +54,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ inputs.pr || github.event.pull_request.number }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           [[ $PR_NUMBER =~ ^[0-9]+$ ]] || { echo "Not a pull request number" >&2; exit 1; }
-          read -r base head < <(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.base.sha + " " + .head.sha')
+          # The commits of this run's event: the check is reported on that head, so
+          # that head is what must be read, whatever was pushed since.
+          base=$EVENT_BASE head=$EVENT_HEAD
+          [ -n "$head" ] || read -r base head < <(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.base.sha + " " + .head.sha')
           auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
-          git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags origin "pull/$PR_NUMBER/head"
+          fetch() { git -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags origin "$1"; }
+          fetch "pull/$PR_NUMBER/head"
+          # Gone from the pull request after a force-push: ask for it by name.
+          git cat-file -e "$head^{commit}" 2>/dev/null || fetch "$head"
+          git cat-file -e "$head^{commit}"
           python3 -I .gate/ai-review.py "$base" "$head"

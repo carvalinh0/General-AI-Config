@@ -2,6 +2,10 @@
 
 Versions follow [semantic versioning](https://semver.org). While the version is 0.x, a minor release may require manual steps; they are listed under it.
 
+## 0.4.1 - 2026-12-29
+
+- The project is now called dotgate. GitHub redirects the old address, so earlier installs keep updating; the file names in your repository do not change.
+
 ## 0.4.0 - 2026-12-29
 
 - AI review reads the commits of the event that started it, not whatever the pull request holds by then.

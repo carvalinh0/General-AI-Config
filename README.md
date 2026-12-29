@@ -1,4 +1,4 @@
-# General-AI-Config
+# dotgate
 
 Ready-made instructions and safety checks for AI coding agents. Copy it into any repository, new or existing.
 
@@ -14,7 +14,7 @@ Ready-made instructions and safety checks for AI coding agents. Copy it into any
 **1. Install**, from the root of your repository:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/carvalinh0/General-AI-Config/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/carvalinh0/dotgate/main/install.sh | bash
 ```
 
 It asks which agents you use. It never overwrites a file of yours.

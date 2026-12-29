@@ -4,7 +4,7 @@
 # not touched is updated in place. One you changed is never overwritten: if the
 # template changed too, its version goes beside it, as <file>.agent-config-new.
 #
-#   curl -fsSL https://raw.githubusercontent.com/carvalinh0/General-AI-Config/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/carvalinh0/dotgate/main/install.sh | bash
 #   ... | bash -s -- /path/to/repo
 #   ... | bash -s -- --agents claude,gemini
 #
@@ -13,7 +13,7 @@
 # REF picks a branch or tag instead. From a clone, takes what is checked out.
 set -euo pipefail
 
-repo=carvalinh0/General-AI-Config
+repo=carvalinh0/dotgate
 # Read here: inside a function, bash names a piped script "main".
 self=${BASH_SOURCE[0]:-}
 # Agents that need files of their own; the others read AGENTS.md.

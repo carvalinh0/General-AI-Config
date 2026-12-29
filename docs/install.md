@@ -3,7 +3,7 @@
 ## Options
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/carvalinh0/General-AI-Config/main/install.sh | bash -s -- [options] [/path/to/repo]
+curl -fsSL https://raw.githubusercontent.com/carvalinh0/dotgate/main/install.sh | bash -s -- [options] [/path/to/repo]
 ```
 
 - The latest release is installed. `REF=<branch or tag>` installs something else, such as `REF=main` for unreleased changes (set it on `bash`, after the pipe).

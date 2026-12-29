@@ -29,7 +29,7 @@ GATE_PATHS=""
 LOW_RISK_PATHS=""
 FAST_MAX_LINES=40
 # A file holding any of these gets the full gate (case-insensitive).
-DANGEROUS_CALLS='innerHTML|dangerouslySetInnerHTML|eval\(|exec\(|launchUrl|location\.|window\.open|document\.cookie|(local|session)Storage'
+DANGEROUS_CALLS='innerHTML|dangerouslySetInnerHTML|eval\(|exec\(|launchUrl|location\.|window\.open|document\.cookie|(local|session)Storage|subprocess|child_process|os\.(system|popen)|shell_exec|getRuntime\(\)|pickle\.loads?|yaml\.(unsafe_)?load\(|\bunsafe\b|\.raw\(|raw_?sql'
 
 # Reviewer routing, REVIEW.md section 3.
 CODE_PATHS='\.(go|rs|py|rb|php|java|kt|swift|dart|cs|c|cc|cpp|h|[cm]?[jt]sx?|vue|svelte|sh|sql)$'

@@ -124,7 +124,7 @@ small() {
 
 # Instructions to agents are Markdown, but they are not documentation.
 fast_path() {
-  local docs='\.(md|mdx|txt)$|(^|/)(tests?|__tests__|spec)/.*\.(go|rs|py|rb|php|java|kt|swift|dart|cs|[cm]?[jt]sx?)$|(_test\.(go|dart|py)|\.(test|spec)\.[cm]?[jt]sx?|(^|/)test_[^/]*\.py)$'
+  local docs='\.(md|mdx|txt)$|(^|/)(tests?|__tests__|spec)/.*\.(go|rs|py|rb|php|java|kt|swift|dart|cs|[cm]?[jt]sx?)$|(_test\.(go|dart|py|rb|exs)|_spec\.rb|Tests?\.(java|kt|cs|php|swift)|\.(test|spec)\.[cm]?[jt]sx?|(^|/)test_[^/]*\.py)$'
   local rules='(^|/)(AGENTS|CLAUDE|GEMINI|REVIEW)\.md$|^\.(claude|agents|gate|qwen|continue)/|^\.aider\.conf\.yml$|(^|/)requirements[^/]*\.txt$'
   [ "${FULL:-}" != 1 ] || {
     full_gate "FULL=1"

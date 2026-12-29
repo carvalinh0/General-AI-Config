@@ -96,7 +96,7 @@ The permissions in `.claude/settings.json` apply to Claude Code only. What appli
 
 ## What the guard does not do
 
-The test guard compares file names and text. It catches the careless shortcut of an agent (deleting a test, adding a skip, loosening a config), not someone set on getting around it, and its lists of files and patterns are not complete. Human review of the pull request is still the real barrier.
+The test guard compares file names and text. It catches the careless shortcut of an agent (deleting a test, adding a skip, loosening a config), not someone set on getting around it, and its lists of files and patterns are not complete. It counts test cases, not what they assert: a test emptied of its assertions passes, and only the correctness reviewer can notice. Human review of the pull request is still the real barrier.
 
 ## Recommended tools (optional)
 

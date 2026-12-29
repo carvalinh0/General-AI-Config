@@ -136,6 +136,7 @@ check_file() {
         esac
       fi
       ;;
+    A) ;;
     M*) compare_cases "$old" "$new" ;;
     T*) report "$old: test file replaced by a symlink or submodule" ;;
     *) report "$old: unexpected change to a test file ($status)" ;;

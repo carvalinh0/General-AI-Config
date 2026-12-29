@@ -227,4 +227,46 @@ commit_base src/lib.rs 'fn a() {}'
 mv src/lib.rs src/core.rs
 expect "renaming a Rust file without tests passes" 0 "No test was removed" guard
 
+setup
+printf 'def test_c():\n    pass\n' >src/test_new.py
+expect "adding a test file passes" 0 "No test was removed" guard
+
+# The label approval, with a gh that keeps commit statuses in files.
+setup
+mkdir bin statuses
+cp "$here/approval.sh" .gate/
+cat >bin/gh <<'GH'
+#!/usr/bin/env bash
+case "$*" in
+  *--method\ POST*) sha=${4##*/}; touch "$STATUSES/$sha" ;;
+  *) sha=${2%/statuses*}; [ ! -e "$STATUSES/${sha##*/}" ] || echo allow-test-changes ;;
+esac
+GH
+chmod +x bin/gh
+# approval <action> <label of the event> <label on the PR> <head>
+# shellcheck disable=SC2329
+approval() {
+  PATH=$PWD/bin:$PATH STATUSES=$PWD/statuses REPO=o/r ACTION=$1 LABEL=$2 LABELLED=$3 HEAD_SHA=$4 \
+    bash .gate/approval.sh
+}
+expect "no label, no approval" 1 "" approval opened "" false aaa
+expect "a label that was never given for this commit does not count" 1 "" approval synchronize "" true aaa
+expect "adding the label approves the commit" 0 "" approval labeled allow-test-changes true aaa
+expect "another label keeps the approval" 0 "" approval labeled bug true aaa
+expect "a new commit needs a new approval" 1 "" approval synchronize "" true bbb
+expect "another label does not approve it" 1 "" approval labeled bug true bbb
+expect "removing the label revokes it" 1 "" approval unlabeled allow-test-changes false aaa
+
+for name in src/ui/a_spec.rb src/ui/b_test.exs src/ui/CartTest.java; do
+  setup
+  mkdir -p src/ui && seq 60 >"$name"
+  expect "$name counts as a test on the fast path" 0 "Fast path" review
+done
+
+for call in 'subprocess.run(x)' 'os.system(x)' 'pickle.loads(x)' 'yaml.load(x)' 'require("child_process")' 'db.raw(x)'; do
+  setup
+  mkdir -p src/ui && echo "$call" >src/ui/view.py
+  expect "$call gets the full gate" 0 "dangerous call" review
+done
+
 exit "$failed"

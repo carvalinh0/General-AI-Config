@@ -2,6 +2,12 @@
 
 Versions follow [semantic versioning](https://semver.org). While the version is 0.x, a minor release may require manual steps; they are listed under it.
 
+## 0.2.1 - 2026-12-29
+
+- **Fixes 0.1.0 and 0.2.0:** adding a new test file no longer fails the test guard.
+- The `allow-test-changes` approval is recorded on the commit, so adding or removing another label no longer revokes it. The workflow now needs `statuses: write`, and `.gate/approval.sh`.
+- More dangerous calls take a change off the fast path; more test file names count as tests there.
+
 ## 0.2.0 - 2026-12-28
 
 - The installer asks which agents to install files for, with a checkbox list, or takes `--agents`. Updates of an earlier install keep all of them.

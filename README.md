@@ -128,10 +128,11 @@ Model names change; set `AI_REVIEW_MODEL` when a default is retired. The request
 
 Know before turning it on:
 
-- The diff and the changed files are **sent to the provider**, and every push costs tokens on your key.
+- The diff and the changed files are **sent to the provider**, and every push, and every edit of the pull request's title or description, costs tokens on your key.
 - The model sees only the diff, the changed files and `AGENTS.md`, not the callers. It does not replace a human reviewer.
 - A pull request can try to talk the model into approving it. Nothing from it is executed and the model has no tools, but treat an empty review as weak evidence.
-- Pull requests from forks are not reviewed automatically: a maintainer runs the workflow with the pull request number. Their skipped job counts as passed, so do not rely on a required check for them.
+- Pull requests from forks are not reviewed automatically: a maintainer runs the workflow with the pull request number. That run does not report on the pull request's commit, so a required `review` check keeps a fork pull request waiting for an administrator.
+- The checks are named `guard`, `checks` and `review` only for pull requests into the default branch, so require those names there. If your pull requests go into another branch, set the repository variable `GATE_BRANCH` to it.
 - With Ollama, the default context is small; set `OLLAMA_CONTEXT_LENGTH` to 64000 or more on the server.
 
 ## Open-weight models

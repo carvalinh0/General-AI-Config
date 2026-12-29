@@ -90,10 +90,16 @@ def request(url, payload, headers):
         raise Failure(f"{url}: {error}") from None
 
 
+def fail_on():
+    return setting("AI_REVIEW_FAIL_ON").strip().lower()
+
+
 def configuration():
     name = setting("AI_REVIEW_PROVIDER")
     if name not in PROVIDERS:
         raise Failure(f"AI_REVIEW_PROVIDER must be one of: {', '.join(PROVIDERS)}")
+    if fail_on() and fail_on() not in SEVERITIES:
+        raise Failure(f"AI_REVIEW_FAIL_ON must be empty or one of: {', '.join(SEVERITIES)}")
     protocol, url, model, limit = PROVIDERS[name]
     url = setting("AI_REVIEW_BASE_URL", url)
     model = setting("AI_REVIEW_MODEL", model)
@@ -192,10 +198,10 @@ def read_at(revision, path):
     return result.stdout.decode(errors="replace") if result.returncode == 0 else ""
 
 
-def material(base, head, tag):
+def material(base, head, tag, agents_md):
     """What the reviewers read. Too much is a failure, never a silent cut."""
     excluded = [f":(exclude,icase)*.{extension}" for extension in ASSETS]
-    diff = git("diff", "--text", "--no-ext-diff", "--no-textconv", base, head, "--", ".", *excluded)
+    diff = git("-c", "core.quotePath=false", "diff", "--text", "--no-ext-diff", "--no-textconv", base, head, "--", ".", *excluded)
     diff = diff.decode(errors="replace").replace("\0", "\\0")
     parts = [f"<diff>\n{diff}\n</diff>"]
     size = len(diff)
@@ -214,7 +220,7 @@ def material(base, head, tag):
     if size > MAX_INPUT_CHARS:
         raise Failure(f"the diff is too large to review ({len(diff)} characters): split the pull request")
     body = "\n".join(parts)
-    user = f"<project_instructions>\n{read_at(base, 'AGENTS.md')}\n</project_instructions>\n<{tag}>\n{body}\n</{tag}>"
+    user = f"<project_instructions>\n{agents_md}\n</project_instructions>\n<{tag}>\n{body}\n</{tag}>"
     return user, diff, skipped
 
 
@@ -227,18 +233,22 @@ def lines_in_diff(diff):
         if line.startswith("diff --git "):
             path, in_hunk = None, False
         elif not in_hunk and line.startswith("+++ "):
-            path = line[6:] if line.startswith("+++ b/") else None
+            # Git ends a name that has a space with a tab.
+            path = line[6:].removesuffix("\t") if line.startswith("+++ b/") else None
         elif match := re.match(r"@@ -\S+ \+(\d+)", line):
             number, in_hunk = int(match.group(1)), True
         elif in_hunk and line[:1] in ("+", " "):
-            lines.add((path, number))
+            if path:
+                lines.add((path, number))
             number += 1
     return lines
 
 
 def harmless(text):
     """Model output, shaped by the pull request: shown as text, never markdown."""
-    text = str(text).replace("&", "&amp;").replace("<", "&lt;")
+    # A path that is not UTF-8 holds surrogates, which GitHub would refuse.
+    text = str(text).encode(errors="replace").decode()
+    text = text.replace("&", "&amp;").replace("<", "&lt;")
     text = re.sub(r"([\\`!\[\]()])", r"\\\1", text)
     return text.replace("@", "@\u200b")
 
@@ -295,9 +305,14 @@ def run(base, head):
         return 0
     with open("REVIEW.md", encoding="utf-8") as file:
         review_md = file.read()
+    # From the checkout, like REVIEW.md: the base branch as it is today.
+    agents_md = ""
+    if os.path.exists("AGENTS.md"):
+        with open("AGENTS.md", encoding="utf-8", errors="replace") as file:
+            agents_md = file.read()
     # Unguessable, so that nothing in the change can close the data early.
     tag = f"pull_request_{secrets.token_hex(12)}"
-    user, diff, skipped = material(base, head, tag)
+    user, diff, skipped = material(base, head, tag, agents_md)
     instructions = INSTRUCTIONS.replace("{tag}", tag)
     findings = []
     for name in reviewers:
@@ -305,7 +320,7 @@ def run(base, head):
         for finding in findings_in(ask(f"{instructions}\n\n{role_prompt(review_md, name)}", user)):
             findings.append({**finding, "reviewer": name})
     post(review_payload(findings, reviewers, skipped, diff, head))
-    threshold = setting("AI_REVIEW_FAIL_ON")
+    threshold = fail_on()
     if threshold in SEVERITIES:
         worst = SEVERITIES[: SEVERITIES.index(threshold) + 1]
         if any(f["severity"] in worst for f in findings):

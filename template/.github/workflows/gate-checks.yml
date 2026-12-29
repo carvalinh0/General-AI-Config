@@ -16,6 +16,9 @@ permissions:
 
 jobs:
   checks:
+    # `checks` only for pushes and pull requests into the default branch (or
+    # GATE_BRANCH): a check belongs to the commit, not to the pull request.
+    name: ${{ (github.event_name == 'push' || github.event.pull_request.base.ref == (vars.GATE_BRANCH || github.event.repository.default_branch)) && 'checks' || format('checks (into {0})', github.event.pull_request.base.ref) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

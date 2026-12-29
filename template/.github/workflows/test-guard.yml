@@ -4,10 +4,13 @@ name: Test guard
 # the base branch: a pull request cannot rewrite the rules that judge it. Its
 # commits are fetched to be compared, never checked out or run.
 #
-# Adding the `allow-test-changes` label turns a failure into a warning, for the
-# commits there at that moment (.gate/approval.sh). After a new push, remove it
-# and add it again. There is no `concurrency` group: a cancelled run could be
-# the one recording the approval.
+# A person adding the `allow-test-changes` label turns a failure into a warning,
+# for that run only (.gate/approval.sh). After a push, an edit or another label,
+# remove it and add it again, on its own.
+#
+# The job is `guard` only for pull requests into the default branch (or the
+# repository variable GATE_BRANCH). A check belongs to the commit, so a second
+# pull request from the same commit must not report under the same name.
 
 on:
   pull_request_target:
@@ -16,11 +19,10 @@ on:
 
 permissions:
   contents: read
-  # To record which commit was approved.
-  statuses: write
 
 jobs:
   guard:
+    name: ${{ github.event.pull_request.base.ref == (vars.GATE_BRANCH || github.event.repository.default_branch) && 'guard' || format('guard (into {0})', github.event.pull_request.base.ref) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -43,11 +45,7 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
           ACTION: ${{ github.event.action }}
           LABEL: ${{ github.event.label.name }}
-          LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'allow-test-changes') }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
-          REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
+          SENDER_TYPE: ${{ github.event.sender.type }}
         run: |
           status=0
           bash .gate/test-guard.sh "$BASE" "$HEAD" > guard.txt || status=$?

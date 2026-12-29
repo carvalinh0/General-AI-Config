@@ -26,8 +26,10 @@ need() {
   }
 }
 
+# Every grep over paths or code is in the C locale: under UTF-8 it drops a line it
+# cannot decode, and a file with such a name would go unreviewed.
 # An empty regex would match everything.
-matches() { [ -n "$1" ] && grep -qE "$1" "$2"; }
+matches() { [ -n "$1" ] && LC_ALL=C grep -qE "$1" "$2"; }
 area() { [ "${FULL:-}" = 1 ] || matches "$1" "$scratch/changed"; }
 
 default_base() {
@@ -79,13 +81,13 @@ full_gate() {
 
 only_low_risk() {
   local found
-  found=$(grep -vE "${LOW_RISK_PATHS:-^$}" "$scratch/code" || true)
+  found=$(LC_ALL=C grep -vE "${LOW_RISK_PATHS:-^$}" "$scratch/code" || true)
   [ -z "$found" ] || full_gate "not documentation, a test or low-risk code" "$found"
 }
 
 no_sensitive_area() {
   local found
-  found=$(grep -iE "${SECURITY_PATHS:-^$}" "$scratch/code" || true)
+  found=$(LC_ALL=C grep -iE "${SECURITY_PATHS:-^$}" "$scratch/code" || true)
   [ -z "$found" ] || full_gate "a sensitive area" "$found"
 }
 
@@ -105,7 +107,7 @@ no_dangerous_calls() {
       full_gate "could not read the diff" "$file"
       return
     }
-    if grep -qaiE "$DANGEROUS_CALLS" "$scratch/file.diff"; then found+="${found:+$'\n'}$file"; fi
+    if LC_ALL=C grep -qaiE "$DANGEROUS_CALLS" "$scratch/file.diff"; then found+="${found:+$'\n'}$file"; fi
   done <"$scratch/code"
   [ -z "$found" ] || full_gate "the file holds a dangerous call" "$found"
 }
@@ -132,13 +134,13 @@ fast_path() {
     full_gate "FULL=1"
     return
   }
-  { grep -vE "$docs" "$scratch/changed"; grep -E "$rules" "$scratch/changed"; } |
+  { LC_ALL=C grep -vE "$docs" "$scratch/changed"; LC_ALL=C grep -E "$rules" "$scratch/changed"; } |
     sort -u >"$scratch/code" || true
   only_low_risk && no_sensitive_area && no_dangerous_calls && small
 }
 
 reviewer() {
-  if [ -n "$1" ] && grep -qiE "$1" "$scratch/changed"; then echo "  - $2"; fi
+  if [ -n "$1" ] && LC_ALL=C grep -qiE "$1" "$scratch/changed"; then echo "  - $2"; fi
 }
 
 list_reviewers() {

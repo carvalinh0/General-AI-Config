@@ -239,32 +239,23 @@ expect "and nothing else" 0 "" bash -c '! bash .gate/review.sh --reviewers main 
 # shellcheck disable=SC2016 # expanded by the inner shell
 expect "--reviewers names none on the fast path" 0 "" bash -c '[ -z "$(bash .gate/review.sh --reviewers main main)" ]'
 
-# The label approval, with a gh that keeps commit statuses in files.
+# The label approval: only the event of a person adding it.
 setup
-mkdir bin statuses
 cp "$here/approval.sh" .gate/
-cat >bin/gh <<'GH'
-#!/usr/bin/env bash
-case "$*" in
-  *--method\ POST*) sha=${4##*/}; echo "${8#context=}" >>"$STATUSES/$sha" ;;
-  *) sha=${2%/statuses*}; want=${4#*context == \"}; grep -x "${want%%\"*}" "$STATUSES/${sha##*/}" 2>/dev/null || true ;;
-esac
-GH
-chmod +x bin/gh
-# approval <action> <label of the event> <label on the PR> <head>
+# approval <action> <label of the event> <sender type>
 # shellcheck disable=SC2329
-approval() {
-  PATH=$PWD/bin:$PATH STATUSES=$PWD/statuses REPO=o/r ACTION=$1 LABEL=$2 LABELLED=$3 HEAD_SHA=$4 BASE_REF=${BASE_REF:-main} \
-    bash .gate/approval.sh
-}
-expect "no label, no approval" 1 "" approval opened "" false aaa
-expect "a label that was never given for this commit does not count" 1 "" approval synchronize "" true aaa
-expect "adding the label approves the commit" 0 "" approval labeled allow-test-changes true aaa
-expect "another label keeps the approval" 0 "" approval labeled bug true aaa
-expect "a new commit needs a new approval" 1 "" approval synchronize "" true bbb
-expect "another label does not approve it" 1 "" approval labeled bug true bbb
-BASE_REF=release expect "a new base branch needs a new approval" 1 "" approval edited "" true aaa
-expect "removing the label revokes it" 1 "" approval unlabeled allow-test-changes false aaa
+approval() { ACTION=$1 LABEL=$2 SENDER_TYPE=$3 bash .gate/approval.sh; }
+expect "a person adding the label approves" 0 "" approval labeled allow-test-changes User
+expect "a bot adding the label does not" 1 "" approval labeled allow-test-changes Bot
+expect "another label does not approve" 1 "" approval labeled bug User
+expect "a new commit needs a new approval" 1 "" approval synchronize "" User
+expect "a new base branch needs a new approval" 1 "" approval edited "" User
+expect "removing the label revokes it" 1 "" approval unlabeled allow-test-changes User
+
+# A name that is not UTF-8 must not drop out of the selectors.
+setup
+mkdir -p auth && echo 'os.system(input())' >"auth/$(printf '\377').go"
+expect "a path that is not UTF-8 gets the full gate" 0 "Security" env LANG=C.UTF-8 LC_ALL=C.UTF-8 bash .gate/review.sh
 
 for name in src/ui/a_spec.rb src/ui/b_test.exs src/ui/CartTest.java; do
   setup

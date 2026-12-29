@@ -2,6 +2,16 @@
 
 Versions follow [semantic versioning](https://semver.org). While the version is 0.x, a minor release may require manual steps; they are listed under it.
 
+## 0.3.2 - 2026-12-29
+
+Manual step: if your required checks guard a branch other than the default one, set the repository variable `GATE_BRANCH` to it.
+
+- A path that is not UTF-8 no longer drops out of the reviewer selection.
+- A second pull request from the same commit no longer replaces a failed `guard`, `checks` or `review`: those names are used only for pull requests into the default branch. Drafts are now reviewed.
+- The `allow-test-changes` approval is no longer stored in a commit status, which any workflow could write. It counts only for the run started by a person adding the label: add it again after a push, an edit or another label.
+- AI review: inline comments on paths with accents or spaces; a misspelled `AI_REVIEW_FAIL_ON` fails; `AGENTS.md` comes from the base branch as it is today.
+- A title or description edit no longer skips the AI review job, which would have shown a failed review as passed.
+
 ## 0.3.1 - 2026-12-29
 
 - AI review: a change outside every path rule is still reviewed; unknown severities count as blockers; model output is escaped; the untrusted content has a random delimiter.

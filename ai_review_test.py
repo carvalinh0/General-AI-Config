@@ -54,7 +54,7 @@ def commit(repo, files):
     return sh("git", "rev-parse", "HEAD", cwd=repo)
 
 
-def review(change, finding=None, text=None, stop=None, status=200, **env):
+def review(change, finding=None, text=None, stop=None, status=200, base_files=None, **env):
     seen.clear()
     findings = [finding] if finding else []
     reply.update(text=json.dumps({"findings": findings}) if text is None else text, stop=stop, status=status)
@@ -65,6 +65,8 @@ def review(change, finding=None, text=None, stop=None, status=200, **env):
         sh("git", "checkout", "-qb", "change", cwd=repo)
         head = commit(repo, change)
         sh("git", "checkout", "-q", "main", cwd=repo)
+        if base_files:
+            commit(repo, base_files)
         settings = {
             "PATH": os.environ["PATH"], "AI_REVIEW_PROVIDER": "openai", "AI_REVIEW_API_KEY": "k",
             "AI_REVIEW_BASE_URL": url, "GITHUB_API_URL": url, "REPO": "o/r", "PR_NUMBER": "7", "GH_TOKEN": "t",
@@ -114,6 +116,21 @@ check("mentions, images and HTML are defused", "@team" not in summary and "![" n
 r = review(CODE, {**BUG, "line": 99, "title": "!![x](http://e/x) &#64;team `a`"})
 summary = posted()[0]["body"]
 check("markdown cannot be rebuilt", "![" not in summary and "](" not in summary and "&#64;" not in summary, r)
+
+for name in ("src/a\u00e7\u00e3o.py", "src/my file.py"):
+    r = review({name: "a = 1\n"}, {**BUG, "file": name, "line": 1})
+    check(f"an inline comment on {name!r}", [c["path"] for c in posted()[0]["comments"]] == [name], r)
+
+r = review(CODE, {"severity": "minor", "line": 2, "title": "no file"})
+check("a finding without a file is not an inline comment", not posted()[0]["comments"], r)
+
+r = review(CODE, BUG, AI_REVIEW_FAIL_ON="blockers")
+check("a misspelled threshold is not a pass", r.returncode != 0 and not models(), r)
+r = review(CODE, BUG, AI_REVIEW_FAIL_ON="Blocker")
+check("the threshold ignores case", r.returncode == 1, r)
+
+r = review({"src/core.py": "a = 2\n"}, base_files={"AGENTS.md": "rule from the newer base\n"})
+check("AGENTS.md is the base branch's of today", "rule from the newer base" in models()[0][2]["messages"][1]["content"], r)
 
 r = review(CODE, {**BUG, "severity": " Blocker "}, AI_REVIEW_FAIL_ON="blocker")
 check("a severity in other letters keeps its weight", r.returncode == 1, r)

@@ -138,7 +138,7 @@ small() {
 # Instructions to agents are Markdown, but they are not documentation.
 fast_path() {
   local docs='\.(md|mdx|txt)$|(^|/)(tests?|__tests__|spec)/.*\.(go|rs|py|rb|php|java|kt|swift|dart|cs|[cm]?[jt]sx?)$|(_test\.(go|dart|py|rb|exs)|_spec\.rb|Tests?\.(java|kt|cs|php|swift)|\.(test|spec)\.[cm]?[jt]sx?|(^|/)test_[^/]*\.py)$'
-  local rules='(^|/)(AGENTS|CLAUDE|GEMINI|REVIEW)\.md$|^\.(claude|agents|gate|qwen|continue)/|^\.aider\.conf\.yml$|(^|/)requirements[^/]*\.txt$'
+  local rules='(^|/)(AGENTS|CLAUDE|GEMINI|REVIEW|WARP)\.md$|^\.(claude|agents|gate|qwen|continue|cursor)/|^\.github/(copilot-instructions\.md|(instructions|skills|agents)/)|^\.(aider\.conf\.yml|cursorrules|windsurfrules|clinerules)$|(^|/)requirements[^/]*\.txt$'
   [ -z "${NON_CODE_PATHS:-}" ] || docs="$docs|$NON_CODE_PATHS"
   [ "${FULL:-}" != 1 ] || {
     full_gate "FULL=1"
@@ -162,7 +162,7 @@ list_reviewers() {
   fi
   step "$reason"
   step "Reviewers REVIEW.md requires for these paths"
-  print_reviewers
+  reviewers_for_change
 }
 
 print_reviewers() {
@@ -171,6 +171,14 @@ print_reviewers() {
   reviewer "$DATA_PATHS" "Data, migrations and concurrency"
   reviewer "$CONTRACT_PATHS" "Contract and compatibility"
   reviewer "$DELIVERY_PATHS" "Delivery"
+}
+
+# Off the fast path, an empty list would read as nothing to review.
+reviewers_for_change() {
+  local named
+  named=$(print_reviewers)
+  printf '%s\n' "${named:-  - Correctness and regression
+  - Security}"
 }
 
 # The changed paths between merge_base and snapshot.
@@ -185,11 +193,8 @@ if [ "${1:-}" = --reviewers ]; then
   mkdir "$scratch/objects"
   snapshot=$3
   list_changed
-  # Off the fast path, no list would read as nothing to review.
   if ! fast_path >/dev/null; then
-    named=$(print_reviewers)
-    printf '%s\n' "${named:-  - Correctness and regression
-  - Security}"
+    reviewers_for_change
   fi
   exit 0
 fi

@@ -50,6 +50,11 @@ COMMENT_MARK = re.compile(r"<!-- ai-review:(.+):(\w+) -->")
 # NUL byte would be enough to hide a change from the reviewers.
 ASSETS = ("png", "jpg", "jpeg", "gif", "webp", "avif", "ico", "bmp", "pdf", "woff", "woff2", "ttf", "otf",
           "mp3", "mp4", "webm", "wav", "ogg", "zip", "gz", "7z", "jar", "keystore")
+# Generated dependency locks are omitted from the diff and file contents (only
+# named in the summary) so one dependency update cannot crowd out real code.
+LOCKFILES = ("package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "Cargo.lock",
+             "poetry.lock", "uv.lock", "Gemfile.lock", "go.sum", "pubspec.lock",
+             "composer.lock", "Podfile.lock", "Package.resolved")
 
 INSTRUCTIONS = """You are reviewing a pull request. You have no tools: you see the
 project's instructions, the diff and the changed files, and nothing else.
@@ -216,27 +221,41 @@ def read_at(revision, path):
     return result.stdout.decode(errors="replace") if result.returncode == 0 else ""
 
 
+def is_omitted(path):
+    return path.rsplit("/", 1)[-1] in LOCKFILES or path.lower().rsplit(".", 1)[-1] in ASSETS
+
+
 def material(base, head, tag, agents_md):
     """What the reviewers read. Too much is a failure, never a silent cut."""
     excluded = [f":(exclude,icase)*.{extension}" for extension in ASSETS]
+    for lock in LOCKFILES:
+        excluded.extend((f":(exclude){lock}", f":(exclude)*/{lock}"))
     diff = git("-c", "core.quotePath=false", "diff", "--text", "--no-ext-diff", "--no-textconv", base, head, "--", ".", *excluded)
     diff = diff.decode(errors="replace").replace("\0", "\\0")
-    parts = [f"<diff>\n{diff}\n</diff>"]
-    size = len(diff)
+    diff_part = f"<diff>\n{diff}\n</diff>"
+    envelope = len(agents_md) + len(tag) * 2 + 64
+    size = envelope + len(diff_part)
+    if size > MAX_INPUT_CHARS:
+        raise Failure(f"the diff is too large to review ({len(diff)} characters): split the pull request")
     skipped = []
+    candidates = []
     for path in changed_files(base, head):
-        if path.lower().rsplit(".", 1)[-1] in ASSETS:
+        if is_omitted(path):
             skipped.append(path)
             continue
         content = read_at(head, path).replace("\0", "\\0")
-        if size + len(content) > MAX_INPUT_CHARS:
+        numbered = "\n".join(f"{i}\t{line}" for i, line in enumerate(content.removesuffix("\n").split("\n"), 1))
+        block = f"<file path={json.dumps(path)}>\n{numbered}\n</file>"
+        candidates.append((len(block), path, block))
+    # Smallest files first so one huge file cannot crowd out the rest of the change.
+    chosen = []
+    for block_len, path, block in sorted(candidates, key=lambda item: (item[0], item[1])):
+        if size + block_len + 1 > MAX_INPUT_CHARS:
             skipped.append(path)
             continue
-        size += len(content)
-        numbered = "\n".join(f"{i}\t{line}" for i, line in enumerate(content.removesuffix("\n").split("\n"), 1))
-        parts.append(f"<file path={json.dumps(path)}>\n{numbered}\n</file>")
-    if size > MAX_INPUT_CHARS:
-        raise Failure(f"the diff is too large to review ({len(diff)} characters): split the pull request")
+        size += block_len + 1
+        chosen.append((path, block))
+    parts = [diff_part] + [block for _, block in sorted(chosen, key=lambda item: item[0])]
     body = "\n".join(parts)
     user = f"<project_instructions>\n{agents_md}\n</project_instructions>\n<{tag}>\n{body}\n</{tag}>"
     return user, diff, skipped

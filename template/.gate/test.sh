@@ -308,4 +308,26 @@ git commit -qam cleanup
 rm -f "$tmp/cleaned"
 ALLOW_TEST_CHANGES=1 expect "cleanup runs on failure" 1 "cleanup ran" bash -c 'BASE=main bash .gate/review.sh; rc=$?; [ -f "'"$tmp"'/cleaned" ] && echo "cleanup ran"; exit "$rc"'
 
+setup
+echo '{}' >data.json
+expect "an unmapped file still gets default reviewers locally" 0 "- Security" review
+
+for file in .github/copilot-instructions.md .cursorrules eslint-suppressions.json knip.json clippy.toml; do
+  setup
+  mkdir -p "$(dirname "$file")" && echo x >"$file"
+  expect "a change to $file fails" 1 "changes what gets checked" guard
+done
+
+setup
+mkdir -p .github && echo 'ignore rules' >.github/copilot-instructions.md
+ALLOW_TEST_CHANGES=1 expect "copilot instructions are not on the fast path" 0 "Not on the fast path" review
+
+setup
+printf '[dependencies]\nserde = "1"\n' >Cargo.toml
+expect "dependencies in Cargo.toml pass" 0 "No test was removed" guard
+
+setup
+printf '[lints.clippy]\nall = "allow"\n' >Cargo.toml
+expect "lints in Cargo.toml fail" 1 "changes what gets checked" guard
+
 exit "$failed"

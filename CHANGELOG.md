@@ -2,6 +2,13 @@
 
 Versions follow [semantic versioning](https://semver.org). While the version is 0.x, a minor release may require manual steps; they are listed under it.
 
+## 0.7.0 - 2026-12-29
+
+- `ai-review.py`: omit generated lockfiles (`package-lock.json`, `pnpm-lock.yaml`, `uv.lock`, `Cargo.lock`, `go.sum`, etc.) from diffs and file contents (listing them in the summary), pack smaller changed files first so one huge file cannot crowd out the rest of a pull request, and count the real numbered block size against `MAX_INPUT_CHARS`.
+- `review.sh`: apply the default reviewer fallback (`Correctness and regression`, `Security`) in local runs too (not only `--reviewers`), and keep `.github/copilot-instructions.md`, `.github/{instructions,skills,agents}/`, `.cursor/`, `.cursorrules`, `.windsurfrules`, `.clinerules` and `WARP.md` off the fast path.
+- `test-guard.sh`: protect Copilot/Cursor/Windsurf/Cline/Warp instructions, `eslint-suppressions.json`, `.eslintignore`, `.prettierignore`, `knip.json`, `clippy.toml`, `rustfmt.toml`, `oxlint` configs, and `[lints]` / `[workspace.lints]` in `Cargo.toml`.
+- `config.sh`: include shader and additional source extensions (`wgsl`, `glsl`, `hlsl`, `metal`, `zig`, `ex`, `exs`, `lua`, `scala`) in `CODE_PATHS`.
+
 ## 0.6.0 - 2026-12-29
 
 - `review.sh`: optional `cleanup()` hook runs on exit (even on failure) before removing `$scratch`, and `NON_CODE_PATHS` exempts non-code files such as locales from `FAST_MAX_LINES`.

@@ -28,7 +28,7 @@ is_test() {
 }
 
 is_gate_config() {
-  local pattern='^(\.github/(workflows|scripts|actions)/|\.(gate|agents|claude|qwen|continue|husky)/|\.aider\.conf\.yml$)|(^|/)(AGENTS|CLAUDE|GEMINI|REVIEW)\.md$|(^|/)((GNUm|M|m)akefile(\.sh)?|\.golangci\.ya?ml|analysis_options\.yaml|eslint\.config\.[cm]?[jt]s|\.eslintrc[^/]*|biome\.jsonc?|\.prettierrc(\.[a-z]+)?|prettier\.config\.[cm]?[jt]s|bunfig\.toml|(jest|vitest|vite|playwright)\.config\.([cm]?[jt]s|json)|\.gitattributes|setup\.cfg|tsconfig[^/]*\.json|\.?pytest\.(ini|toml)|\.?ruff\.toml|\.?mypy\.ini|\.coveragerc|pyrightconfig\.json|\.(mocharc|nycrc|c8rc)(\.[a-z]+)?|tox\.ini|conftest\.py)$'
+  local pattern='^(\.github/(workflows|scripts|actions|instructions|skills|agents)/|\.github/copilot-instructions\.md$|\.(gate|agents|claude|qwen|continue|cursor|husky)/|\.(aider\.conf\.yml|cursorrules|windsurfrules|clinerules)$)|(^|/)(AGENTS|CLAUDE|GEMINI|REVIEW|WARP)\.md$|(^|/)((GNUm|M|m)akefile(\.sh)?|\.golangci\.ya?ml|analysis_options\.yaml|eslint\.config\.[cm]?[jt]s|\.eslintrc[^/]*|eslint-suppressions\.json|\.eslintignore|biome\.jsonc?|\.?oxlintrc\.json|oxlint\.json|\.prettierrc(\.[a-z]+)?|prettier\.config\.[cm]?[jt]s|\.prettierignore|knip\.jsonc?|bunfig\.toml|\.?clippy\.toml|\.?rustfmt\.toml|(jest|vitest|vite|playwright)\.config\.([cm]?[jt]s|json)|\.gitattributes|setup\.cfg|tsconfig[^/]*\.json|\.?pytest\.(ini|toml)|\.?ruff\.toml|\.?mypy\.ini|\.coveragerc|pyrightconfig\.json|\.(mocharc|nycrc|c8rc)(\.[a-z]+)?|tox\.ini|conftest\.py)$'
   [[ $1 =~ $pattern ]] || { [ -n "$GATE_PATHS" ] && [[ $1 =~ $GATE_PATHS ]]; }
 }
 
@@ -95,6 +95,15 @@ if sys.argv[1] == "pyproject.toml":
     for k in ("poetry", "uv"):
         if data.get(k) == {}:
             del data[k]
+elif sys.argv[1] == "Cargo.toml":
+    import tomllib
+    parsed = tomllib.loads(sys.stdin.buffer.read().decode())
+    data = {}
+    if "lints" in parsed:
+        data["lints"] = parsed["lints"]
+    ws = parsed.get("workspace")
+    if isinstance(ws, dict) and "lints" in ws:
+        data["workspace_lints"] = ws["lints"]
 else:
     data = without(json.load(sys.stdin, object_pairs_hook=unique), *about,
                    "author", "contributors", "bugs", "private", "funding", "files", "publishConfig",
@@ -108,7 +117,7 @@ print(json.dumps(data, sort_keys=True, default=str))' "${2##*/}"
 # is compared with itself.
 compare_settings() {
   local before after
-  case ${1##*/} in package.json | pyproject.toml) ;; *) return 0 ;; esac
+  case ${1##*/} in package.json | pyproject.toml | Cargo.toml) ;; *) return 0 ;; esac
   if ! before=$(settings_of "$base" "$1") || ! after=$(settings_of "$head" "$1"); then
     report "$1: cannot be read"
     return

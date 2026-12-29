@@ -255,5 +255,17 @@ check("nothing new on a reviewed commit posts nothing", r.returncode == 0 and no
 r = review(CODE, BUG, github={"comments": [mine], "reviews": [{**ours, "commit_id": "0" * 40}]})
 check("a new commit is still reported", len(posted()) == 1, r)
 
+r = review({"src/core.py": "a = 1\nb = 2\n", "package-lock.json": "lock\n" * 150_000, "apps/web/pnpm-lock.yaml": "lock\n" * 50_000})
+check("lockfiles are left out and named", r.returncode == 0
+      and "lock\n" not in models()[0][2]["messages"][1]["content"]
+      and "package-lock.json" in posted()[0]["body"]
+      and "apps/web/pnpm-lock.yaml" in posted()[0]["body"], r)
+
+r = review({"src/a_huge.py": "x = 1\n" * 55_000, "src/z_small.py": "y = 2\n"})
+sent = models()[0][2]["messages"][1]["content"]
+check("a huge file does not crowd out smaller changed files", r.returncode == 0
+      and "1\ty = 2" in sent and "src/a_huge.py" in posted()[0]["body"]
+      and len(sent) <= 400_500, r)
+
 server.shutdown()
 sys.exit(1 if failed else 0)

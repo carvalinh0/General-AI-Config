@@ -38,7 +38,7 @@ DANGEROUS_CALLS='innerHTML|dangerouslySetInnerHTML|eval\(|exec\(|launchUrl|locat
 
 # Reviewer routing, REVIEW.md section 3. Adapt to this project's layout; set an
 # area to "" if it does not apply here.
-CODE_PATHS='\.(go|rs|py|rb|php|java|kt|swift|dart|cs|c|cc|cpp|h|[cm]?[jt]sx?|vue|svelte|sh|sql)$'
+CODE_PATHS='\.(go|rs|py|rb|php|java|kt|swift|dart|cs|c|cc|cpp|h|[cm]?[jt]sx?|vue|svelte|sh|sql|wgsl|glsl|hlsl|metal|zig|exs?|lua|scala)$'
 SECURITY_PATHS='auth|session|token|passw|secret|login|account|permission|middleware|ratelimit|cors|upload|shar(ing|e([^d]|$))|redact|telemetry|admin|delete'
 DATA_PATHS='migration|schema|repositor|queries|database|outbox|queue|worker|cache|\.sql$'
 CONTRACT_PATHS='cli|cmd|public|export|sdk|api|handler|controller|route|openapi|swagger|\.proto$|graphql|model|dto|locales'

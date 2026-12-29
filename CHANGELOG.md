@@ -2,6 +2,11 @@
 
 Versions follow [semantic versioning](https://semver.org). While the version is 0.x, a minor release may require manual steps; they are listed under it.
 
+## 0.9.1 - 2026-12-29
+
+- `ai-review.py` & `REVIEW.md`: replaced `"Assume there is a bug"` with balanced guidance explicitly allowing `{"findings": []}` on clean code (preventing reasoning loops and false positives), instructed models to emit one finding object per distinct defect, and expanded cross-track deduplication to ±12 lines with ≥3 shared meaningful tokens.
+- Expanded the Martian-style code review benchmark (`benchmark/`) from 16 to 30 hard multi-file cases across 17 languages/formats (48 gold bugs, 29 blockers, 4 clean precision traps), adding `--profile` (`strict`/`core`/`all`), `--compare` leaderboard with per-language F2 matrix, `--export-prs`, `--workers`, and `--judge` (`heuristic`/`llm`).
+
 ## 0.9.0 - 2026-12-29
 
 - Native read-only subagents (`dotgate-reviewer`, `dotgate-security-reviewer`, `dotgate-reader`) for Claude Code (`.claude/agents/` with `model`, `effort` and `disallowedTools`), OpenCode (`.opencode/agents/` with `model#effort` and read-only `permissions`) and Cursor (`.cursor/agents/` with `model`). `install.sh` now supports `cursor` and `opencode`, lets you choose model and effort per provider (persisted in `.gate/subagents` and overridable via `--subagent` / `--configure-subagents`), and skips prompts when `CI=true` or `NONINTERACTIVE=1`.

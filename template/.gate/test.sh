@@ -246,15 +246,15 @@ cp "$here/approval.sh" .gate/
 cat >bin/gh <<'GH'
 #!/usr/bin/env bash
 case "$*" in
-  *--method\ POST*) sha=${4##*/}; touch "$STATUSES/$sha" ;;
-  *) sha=${2%/statuses*}; [ ! -e "$STATUSES/${sha##*/}" ] || echo allow-test-changes ;;
+  *--method\ POST*) sha=${4##*/}; echo "${8#context=}" >>"$STATUSES/$sha" ;;
+  *) sha=${2%/statuses*}; want=${4#*context == \"}; grep -x "${want%%\"*}" "$STATUSES/${sha##*/}" 2>/dev/null || true ;;
 esac
 GH
 chmod +x bin/gh
 # approval <action> <label of the event> <label on the PR> <head>
 # shellcheck disable=SC2329
 approval() {
-  PATH=$PWD/bin:$PATH STATUSES=$PWD/statuses REPO=o/r ACTION=$1 LABEL=$2 LABELLED=$3 HEAD_SHA=$4 \
+  PATH=$PWD/bin:$PATH STATUSES=$PWD/statuses REPO=o/r ACTION=$1 LABEL=$2 LABELLED=$3 HEAD_SHA=$4 BASE_REF=${BASE_REF:-main} \
     bash .gate/approval.sh
 }
 expect "no label, no approval" 1 "" approval opened "" false aaa
@@ -263,6 +263,7 @@ expect "adding the label approves the commit" 0 "" approval labeled allow-test-c
 expect "another label keeps the approval" 0 "" approval labeled bug true aaa
 expect "a new commit needs a new approval" 1 "" approval synchronize "" true bbb
 expect "another label does not approve it" 1 "" approval labeled bug true bbb
+BASE_REF=release expect "a new base branch needs a new approval" 1 "" approval edited "" true aaa
 expect "removing the label revokes it" 1 "" approval unlabeled allow-test-changes false aaa
 
 for name in src/ui/a_spec.rb src/ui/b_test.exs src/ui/CartTest.java; do

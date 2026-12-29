@@ -9,10 +9,13 @@ name: AI review
 # would spend your key, so a maintainer starts those by hand (Actions, "Run
 # workflow", with the number). There is no `labeled` trigger on purpose: a job
 # skipped by another label would count as passed and hide an earlier failure.
+# For the same reason, with AI_REVIEW_FAIL_ON set, a title or body edit reviews
+# again instead of skipping.
 
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review]
+    # `edited` is how a change of base branch arrives.
+    types: [opened, synchronize, reopened, ready_for_review, edited]
   workflow_dispatch:
     inputs:
       pr:
@@ -28,7 +31,8 @@ jobs:
     if: >-
       vars.AI_REVIEW_PROVIDER != '' && (github.event_name == 'workflow_dispatch' ||
       !github.event.pull_request.draft &&
-      github.event.pull_request.head.repo.full_name == github.repository)
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.action != 'edited' || github.event.changes.base || vars.AI_REVIEW_FAIL_ON != ''))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

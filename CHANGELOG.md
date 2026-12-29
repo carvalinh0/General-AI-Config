@@ -2,6 +2,11 @@
 
 Versions follow [semantic versioning](https://semver.org). While the version is 0.x, a minor release may require manual steps; they are listed under it.
 
+## 0.3.1 - 2026-12-29
+
+- AI review: a change outside every path rule is still reviewed; unknown severities count as blockers; model output is escaped; the untrusted content has a random delimiter.
+- Changing the base branch of a pull request now runs the guard, the checks and the AI review again, and asks for a new `allow-test-changes` approval.
+
 ## 0.3.0 - 2026-12-29
 
 - Optional AI review of pull requests (`ai-review.yml`) with Anthropic, OpenAI, Google, DeepSeek, Z.ai, Moonshot, Mistral, Qwen, OpenRouter, Groq, Ollama or any OpenAI-compatible server. Off until `AI_REVIEW_PROVIDER` is set.

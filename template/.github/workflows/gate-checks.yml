@@ -7,6 +7,9 @@ on:
   push:
     branches: [main, master]
   pull_request:
+    # `edited` is how a change of base branch arrives. The job has no `if`: a
+    # skipped one would count as passed.
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read

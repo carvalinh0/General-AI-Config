@@ -173,7 +173,12 @@ if [ "${1:-}" = --reviewers ]; then
   mkdir "$scratch/objects"
   snapshot=$3
   list_changed
-  fast_path >/dev/null || print_reviewers
+  # Off the fast path, no list would read as nothing to review.
+  if ! fast_path >/dev/null; then
+    named=$(print_reviewers)
+    printf '%s\n' "${named:-  - Correctness and regression
+  - Security}"
+  fi
   exit 0
 fi
 

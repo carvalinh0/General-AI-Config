@@ -1,0 +1,33 @@
+{
+  "id": "17-java-transactional-and-bigdecimal",
+  "language": "java",
+  "difficulty": "extreme",
+  "category": "data",
+  "description": "Add account transfer service with ledger posting",
+  "base_files": {
+    "src/main/java/com/acme/LedgerService.java": "package com.acme;\n\nimport java.math.BigDecimal;\n\npublic class LedgerService {\n    protected final LedgerRepo repo;\n    public LedgerService(LedgerRepo repo) { this.repo = repo; }\n}\n"
+  },
+  "head_files": {
+    "src/main/java/com/acme/LedgerService.java": "package com.acme;\n\nimport java.math.BigDecimal;\nimport org.springframework.stereotype.Service;\nimport org.springframework.transaction.annotation.Transactional;\n\n@Service\npublic class LedgerService {\n    private final LedgerRepo repo;\n\n    public LedgerService(LedgerRepo repo) {\n        this.repo = repo;\n    }\n\n    public void initiateTransfer(long fromId, long toId, double amount) {\n        BigDecimal value = new BigDecimal(amount);\n        this.executeTransfer(fromId, toId, value);\n    }\n\n    @Transactional\n    public void executeTransfer(long fromId, long toId, BigDecimal amount) {\n        repo.debit(fromId, amount);\n        repo.credit(toId, amount);\n    }\n}\n"
+  },
+  "gold_bugs": [
+    {
+      "id": "spring-transactional-self-invocation",
+      "file": "src/main/java/com/acme/LedgerService.java",
+      "lines": [15, 24],
+      "severity": "blocker",
+      "category": "data",
+      "summary": "Calling this.executeTransfer(...) directly from initiateTransfer bypasses Spring's AOP proxy so @Transactional never starts, leaving debit committed if credit fails",
+      "match_any": ["self-invocation", "self invocation", "proxy", "aop", "this.executetransfer", "@transactional", "bypass"]
+    },
+    {
+      "id": "bigdecimal-double-constructor",
+      "file": "src/main/java/com/acme/LedgerService.java",
+      "lines": [15, 17],
+      "severity": "major",
+      "category": "correctness",
+      "summary": "new BigDecimal(double) preserves imprecise binary float representation (e.g. 0.1 becomes 0.10000000000000000555...); use BigDecimal.valueOf or string/minor units",
+      "match_any": ["bigdecimal", "double", "floating", "precision", "valueof", "rounding", "imprecis"]
+    }
+  ]
+}

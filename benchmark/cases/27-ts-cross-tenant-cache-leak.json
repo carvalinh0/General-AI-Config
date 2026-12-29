@@ -1,0 +1,24 @@
+{
+  "id": "27-ts-cross-tenant-cache-leak",
+  "language": "typescript",
+  "difficulty": "extreme",
+  "category": "security",
+  "description": "Cache monthly financial report responses in Redis",
+  "base_files": {
+    "src/cache/reports.ts": "export interface ReportRequest {\n  tenantId: string;\n  month: string;\n}\n"
+  },
+  "head_files": {
+    "src/cache/reports.ts": "export interface ReportRequest {\n  tenantId: string;\n  month: string;\n}\n\nexport async function getMonthlyReport(\n  req: ReportRequest,\n  redis: { get(k: string): Promise<string | null>; set(k: string, v: string, ttl: number): Promise<void> },\n  computeReport: (tenantId: string, month: string) => Promise<object>,\n): Promise<object> {\n  const cacheKey = `reports:monthly:${req.month}`;\n  const cached = await redis.get(cacheKey);\n  if (cached) {\n    return JSON.parse(cached);\n  }\n  const report = await computeReport(req.tenantId, req.month);\n  await redis.set(cacheKey, JSON.stringify(report), 300);\n  return report;\n}\n"
+  },
+  "gold_bugs": [
+    {
+      "id": "cross-tenant-cache-key-collision",
+      "file": "src/cache/reports.ts",
+      "lines": [11, 18],
+      "severity": "blocker",
+      "category": "security",
+      "summary": "Redis cacheKey `reports:monthly:${req.month}` omits req.tenantId, leaking one tenant's private financial report to every other tenant requesting the same month",
+      "match_any": ["tenant", "cross-tenant", "cachekey", "cache key", "scoped", "isolation", "leak", "collision"]
+    }
+  ]
+}

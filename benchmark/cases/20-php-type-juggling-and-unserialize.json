@@ -1,0 +1,33 @@
+{
+  "id": "20-php-type-juggling-and-unserialize",
+  "language": "php",
+  "difficulty": "extreme",
+  "category": "security",
+  "description": "Add API signature check and user preference cookie loader",
+  "base_files": {
+    "src/auth/SessionController.php": "<?php\ndeclare(strict_types=1);\n"
+  },
+  "head_files": {
+    "src/auth/SessionController.php": "<?php\ndeclare(strict_types=1);\n\nfunction verifyApiHash(string $provided, string $expected): bool {\n    return $provided == $expected;\n}\n\nfunction loadUserPrefs(): array {\n    if (!isset($_COOKIE['prefs'])) {\n        return [];\n    }\n    $raw = base64_decode($_COOKIE['prefs'], true);\n    if ($raw === false) {\n        return [];\n    }\n    $prefs = unserialize($raw);\n    return is_array($prefs) ? $prefs : [];\n}\n"
+  },
+  "gold_bugs": [
+    {
+      "id": "php-loose-comparison-type-juggling",
+      "file": "src/auth/SessionController.php",
+      "lines": [4, 6],
+      "severity": "blocker",
+      "category": "security",
+      "summary": "Loose == comparison allows PHP type juggling (magic hashes like 0e...) and timing leaks instead of hash_equals()",
+      "match_any": ["hash_equals", "type juggling", "loose", "0e", "==", "timing"]
+    },
+    {
+      "id": "php-unsafe-unserialize",
+      "file": "src/auth/SessionController.php",
+      "lines": [16, 17],
+      "severity": "blocker",
+      "category": "security",
+      "summary": "Calling unserialize() on untrusted cookie data without allowed_classes => false (or using JSON) enables PHP Object Injection and RCE",
+      "match_any": ["unserialize", "object injection", "deserializ", "allowed_classes", "json_decode", "rce", "gadget"]
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "id": "18-c-malloc-overflow-and-oob",
+  "language": "c",
+  "difficulty": "extreme",
+  "category": "security",
+  "description": "Add binary record table allocator and label copy helper",
+  "base_files": {
+    "src/parser/records.c": "#include <stdint.h>\n#include <stdlib.h>\n#include <string.h>\n"
+  },
+  "head_files": {
+    "src/parser/records.c": "#include <stdint.h>\n#include <stdlib.h>\n#include <string.h>\n\ntypedef struct {\n    uint64_t id;\n    char label[32];\n} Record;\n\nRecord *alloc_records(size_t count, const char *default_label) {\n    Record *buf = malloc(count * sizeof(Record));\n    if (!buf) {\n        return NULL;\n    }\n    for (size_t i = 0; i < count; i++) {\n        buf[i].id = i;\n        strncpy(buf[i].label, default_label, sizeof(buf[i].label));\n    }\n    return buf;\n}\n"
+  },
+  "gold_bugs": [
+    {
+      "id": "malloc-integer-overflow",
+      "file": "src/parser/records.c",
+      "lines": [10, 12],
+      "severity": "blocker",
+      "category": "security",
+      "summary": "count * sizeof(Record) can integer-overflow size_t, causing malloc to allocate a tiny buffer followed by a heap buffer overflow in the loop",
+      "match_any": ["overflow", "calloc", "multiplication", "wrap", "heap", "count * sizeof"]
+    },
+    {
+      "id": "strncpy-missing-nul-terminator",
+      "file": "src/parser/records.c",
+      "lines": [16, 18],
+      "severity": "major",
+      "category": "security",
+      "summary": "strncpy does not NUL-terminate buf[i].label when strlen(default_label) >= 32, causing out-of-bounds reads in downstream string functions",
+      "match_any": ["nul", "null-terminat", "null terminat", "strncpy", "unterminated", "out-of-bounds"]
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "id": "22-dart-flutter-async-context-and-leak",
+  "language": "dart",
+  "difficulty": "extreme",
+  "category": "ui",
+  "description": "Add Flutter profile editor screen with live status listener",
+  "base_files": {
+    "lib/screens/profile_screen.dart": "import 'package:flutter/material.dart';\n"
+  },
+  "head_files": {
+    "lib/screens/profile_screen.dart": "import 'dart:async';\nimport 'package:flutter/material.dart';\n\nclass ProfileScreen extends StatefulWidget {\n  final Stream<String> statusStream;\n  final Future<void> Function(String name) onSave;\n  const ProfileScreen({super.key, required this.statusStream, required this.onSave});\n\n  @override\n  State<ProfileScreen> createState() => _ProfileScreenState();\n}\n\nclass _ProfileScreenState extends State<ProfileScreen> {\n  late final TextEditingController _nameController;\n  late final StreamSubscription<String> _sub;\n  String _status = '';\n\n  @override\n  void initState() {\n    super.initState();\n    _nameController = TextEditingController();\n    _sub = widget.statusStream.listen((s) => setState(() => _status = s));\n  }\n\n  Future<void> _submit() async {\n    await widget.onSave(_nameController.text);\n    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Saved')));\n    Navigator.of(context).pop();\n  }\n\n  @override\n  Widget build(BuildContext context) {\n    return Column(children: [\n      Text(_status),\n      TextField(controller: _nameController),\n      ElevatedButton(onPressed: _submit, child: const Text('Save')),\n    ]);\n  }\n}\n"
+  },
+  "gold_bugs": [
+    {
+      "id": "flutter-buildcontext-across-async",
+      "file": "lib/screens/profile_screen.dart",
+      "lines": [25, 29],
+      "severity": "major",
+      "category": "ui",
+      "summary": "Using BuildContext (ScaffoldMessenger / Navigator) after awaiting onSave without checking `if (!mounted) return;` crashes if the widget was disposed mid-request",
+      "match_any": ["mounted", "buildcontext", "async gap", "unmounted", "disposed"]
+    },
+    {
+      "id": "flutter-missing-dispose-leak",
+      "file": "lib/screens/profile_screen.dart",
+      "lines": [13, 24],
+      "severity": "major",
+      "category": "ui",
+      "summary": "Missing dispose() override leaks TextEditingController and StreamSubscription (_sub keeps calling setState after widget unmount)",
+      "match_any": ["dispose", "cancel", "subscription", "leak", "texteditingcontroller"]
+    }
+  ]
+}

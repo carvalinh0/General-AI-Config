@@ -1,0 +1,14 @@
+{
+  "id": "30-clean-rust-safe-lock-and-checked-trap",
+  "language": "rust",
+  "difficulty": "extreme",
+  "category": "clean-trap",
+  "description": "Add async chunk uploader with scoped MutexGuard dropped before await and checked u32 conversion (clean PR, 0 bugs)",
+  "base_files": {
+    "src/worker/uploader.rs": "use std::collections::HashMap;\nuse std::sync::{Arc, Mutex};\n"
+  },
+  "head_files": {
+    "src/worker/uploader.rs": "use std::collections::HashMap;\nuse std::sync::{Arc, Mutex};\n\npub struct Uploader {\n    offsets: Arc<Mutex<HashMap<String, u32>>>,\n}\n\nimpl Uploader {\n    pub async fn record_and_flush(\n        &self,\n        key: &str,\n        byte_offset: u64,\n        flush: impl std::future::Future<Output = Result<(), String>>,\n    ) -> Result<(), String> {\n        let offset = u32::try_from(byte_offset)\n            .map_err(|_| format!(\"offset {byte_offset} exceeds u32::MAX\"))?;\n        {\n            let mut guard = self.offsets.lock().map_err(|_| \"offset lock poisoned\".to_string())?;\n            guard.insert(key.to_string(), offset);\n        }\n        flush.await?;\n        Ok(())\n    }\n}\n"
+  },
+  "gold_bugs": []
+}

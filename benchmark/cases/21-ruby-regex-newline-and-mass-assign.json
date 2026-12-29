@@ -1,0 +1,33 @@
+{
+  "id": "21-ruby-regex-newline-and-mass-assign",
+  "language": "ruby",
+  "difficulty": "extreme",
+  "category": "security",
+  "description": "Add profile callback URL validator and settings update endpoint",
+  "base_files": {
+    "app/controllers/account_controller.rb": "class AccountController < ApplicationController\nend\n"
+  },
+  "head_files": {
+    "app/controllers/account_controller.rb": "class AccountController < ApplicationController\n  SAFE_CALLBACK = /^https:\\/\\/[a-z0-9.-]+\\/.*$/\n\n  def update\n    url = params[:callback_url].to_s\n    unless url.match?(SAFE_CALLBACK)\n      return render json: { error: \"invalid url\" }, status: :unprocessable_entity\n    end\n    current_user.update!(params.require(:user).permit!)\n    render json: { ok: true }\n  end\nend\n"
+  },
+  "gold_bugs": [
+    {
+      "id": "ruby-regex-multiline-anchor-bypass",
+      "file": "app/controllers/account_controller.rb",
+      "lines": [2, 8],
+      "severity": "blocker",
+      "category": "security",
+      "summary": "In Ruby regex, ^ and $ match start/end of line rather than string (must use \\A and \\z), allowing newline-injected payloads like 'javascript:alert(1)\\nhttps://ok.com/'",
+      "match_any": ["\\a", "\\z", "newline", "multiline", "line anchor", "javascript:", "bypass"]
+    },
+    {
+      "id": "rails-mass-assignment-permit-bang",
+      "file": "app/controllers/account_controller.rb",
+      "lines": [9, 10],
+      "severity": "blocker",
+      "category": "security",
+      "summary": "params.require(:user).permit! permits every attribute including privileged columns (role, admin, org_id), enabling mass assignment privilege escalation",
+      "match_any": ["mass assignment", "permit!", "privilege", "allowlist", "arbitrary attributes", "admin", "strong param"]
+    }
+  ]
+}

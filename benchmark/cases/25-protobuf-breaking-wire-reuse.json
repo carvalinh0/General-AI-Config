@@ -1,0 +1,24 @@
+{
+  "id": "25-protobuf-breaking-wire-reuse",
+  "language": "protobuf",
+  "difficulty": "extreme",
+  "category": "contract",
+  "description": "Replace deprecated currency field with tax_cents in OrderEvent proto",
+  "base_files": {
+    "proto/orders/v1/order.proto": "syntax = \"proto3\";\npackage orders.v1;\n\nmessage OrderEvent {\n  string order_id = 1;\n  int64 total_cents = 2;\n  string currency = 3;\n  int64 created_unix = 4;\n}\n"
+  },
+  "head_files": {
+    "proto/orders/v1/order.proto": "syntax = \"proto3\";\npackage orders.v1;\n\nmessage OrderEvent {\n  string order_id = 1;\n  int64 total_cents = 2;\n  int64 tax_cents = 3;\n  int64 created_unix = 4;\n}\n"
+  },
+  "gold_bugs": [
+    {
+      "id": "protobuf-field-number-reuse",
+      "file": "proto/orders/v1/order.proto",
+      "lines": [6, 8],
+      "severity": "blocker",
+      "category": "contract",
+      "summary": "Reusing field number 3 with an incompatible wire type (string -> int64) without marking `reserved 3` silently corrupts or fails deserialization for existing producers/consumers",
+      "match_any": ["field number", "tag 3", "number 3", "reserved", "wire", "backward", "incompatible", "reuse"]
+    }
+  ]
+}

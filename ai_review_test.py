@@ -330,6 +330,17 @@ r = review({"src/auth.py": "x = 1\n"}, {"severity": "major", "file": "src/auth.p
 check("duplicate findings on the same line across tracks are deduplicated",
       r.returncode == 0 and len(models()) == 2 and len(posted()[0]["comments"]) == 1, r)
 
+# Cross-track near-duplicate findings on nearby lines collapse into one.
+near_a = {"severity": "major", "file": "src/auth.py", "line": 1, "title": "concurrent map write race in allow", "scenario": "goroutines panic on hits map", "reviewer": "Correctness and regression"}
+near_b = {"severity": "blocker", "file": "src/auth.py", "line": 8, "title": "concurrent map write panic in allow", "scenario": "goroutines race on hits map", "reviewer": "Security"}
+import importlib.util
+spec = importlib.util.spec_from_file_location("ai_review_mod", os.path.join(HERE, "template", ".gate", "ai-review.py"))
+ai_review_mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ai_review_mod)
+deduped = ai_review_mod.deduplicate([near_a, near_b])
+check("near-duplicate findings across tracks within 12 lines collapse to worst severity",
+      len(deduped) == 1 and deduped[0]["severity"] == "blocker", None)
+
 # Unchanged commit + matching base meta skips calling the model completely.
 seen.clear()
 reply.update(text=json.dumps({"findings": []}), stop=None, status=200, busy=0, github={})

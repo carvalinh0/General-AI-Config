@@ -1,0 +1,33 @@
+{
+  "id": "19-csharp-async-void-and-httpclient",
+  "language": "csharp",
+  "difficulty": "extreme",
+  "category": "correctness",
+  "description": "Add webhook notifier client and background dispatch handler",
+  "base_files": {
+    "src/Services/Notifier.cs": "using System.Net.Http;\nusing System.Threading.Tasks;\n"
+  },
+  "head_files": {
+    "src/Services/Notifier.cs": "using System;\nusing System.Net.Http;\nusing System.Text;\nusing System.Threading.Tasks;\n\nnamespace Acme.Services;\n\npublic class Notifier\n{\n    public async void DispatchEvent(string endpoint, string jsonPayload)\n    {\n        using var client = new HttpClient();\n        using var content = new StringContent(jsonPayload, Encoding.UTF8, \"application/json\");\n        var response = await client.PostAsync(endpoint, content);\n        response.EnsureSuccessStatusCode();\n    }\n}\n"
+  },
+  "gold_bugs": [
+    {
+      "id": "async-void-unhandled-exception",
+      "file": "src/Services/Notifier.cs",
+      "lines": [10, 16],
+      "severity": "blocker",
+      "category": "correctness",
+      "summary": "async void prevents callers from awaiting completion or catching exceptions, crashing the process on unhandled HTTP errors (must return Task)",
+      "match_any": ["async void", "return task", "unhandled", "crash", "cannot be awaited", "swallow"]
+    },
+    {
+      "id": "httpclient-socket-exhaustion",
+      "file": "src/Services/Notifier.cs",
+      "lines": [12, 14],
+      "severity": "major",
+      "category": "correctness",
+      "summary": "Instantiating and disposing a new HttpClient per call exhausts OS sockets in TIME_WAIT under load (use IHttpClientFactory or a shared instance)",
+      "match_any": ["socket", "exhaustion", "ihttpclientfactory", "time_wait", "httpclient", "port", "reuse"]
+    }
+  ]
+}

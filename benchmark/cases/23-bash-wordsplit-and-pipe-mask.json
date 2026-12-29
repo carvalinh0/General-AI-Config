@@ -1,0 +1,33 @@
+{
+  "id": "23-bash-wordsplit-and-pipe-mask",
+  "language": "bash",
+  "difficulty": "extreme",
+  "category": "delivery",
+  "description": "Add release build cleanup and test runner script",
+  "base_files": {
+    "scripts/release.sh": "#!/usr/bin/env bash\nset -e\n"
+  },
+  "head_files": {
+    "scripts/release.sh": "#!/usr/bin/env bash\nset -e\n\nBUILD_DIR=${1:-}\nrm -rf $BUILD_DIR/*\n\n./run-suite.sh | tee build.log\necho \"Release checks passed\"\n"
+  },
+  "gold_bugs": [
+    {
+      "id": "unquoted-rm-rf-root-wipe",
+      "file": "scripts/release.sh",
+      "lines": [4, 5],
+      "severity": "blocker",
+      "category": "delivery",
+      "summary": "When BUILD_DIR is empty (no argument passed), unquoted `rm -rf $BUILD_DIR/*` expands to `rm -rf /*` (and word-splits paths containing spaces)",
+      "match_any": ["/*", "empty", "unquoted", "word split", "rm -rf", "wipe", "nounset", "set -u"]
+    },
+    {
+      "id": "pipe-masks-test-exit-code",
+      "file": "scripts/release.sh",
+      "lines": [2, 8],
+      "severity": "blocker",
+      "category": "delivery",
+      "summary": "Without `set -o pipefail`, `./run-suite.sh | tee build.log` returns tee's exit code (0), silently hiding a failing test suite",
+      "match_any": ["pipefail", "exit code", "tee", "hides", "mask", "swallow"]
+    }
+  ]
+}

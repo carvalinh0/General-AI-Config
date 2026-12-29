@@ -1,0 +1,34 @@
+{
+  "id": "26-terraform-k8s-misconfig",
+  "language": "terraform",
+  "difficulty": "extreme",
+  "category": "security",
+  "description": "Provision exports S3 bucket and Kubernetes worker deployment",
+  "base_files": {
+    "infra/storage.tf": "terraform {\n  required_version = \">= 1.6\"\n}\n"
+  },
+  "head_files": {
+    "infra/storage.tf": "terraform {\n  required_version = \">= 1.6\"\n}\n\nresource \"aws_s3_bucket\" \"exports\" {\n  bucket = \"acme-customer-exports\"\n  acl    = \"public-read\"\n}\n\nresource \"aws_iam_role_policy\" \"worker\" {\n  name = \"worker-policy\"\n  role = \"worker-role\"\n  policy = jsonencode({\n    Version = \"2012-10-17\"\n    Statement = [{\n      Effect   = \"Allow\"\n      Action   = \"*\"\n      Resource = \"*\"\n    }]\n  })\n}\n",
+    "infra/k8s/worker.yaml": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: export-worker\nspec:\n  template:\n    spec:\n      containers:\n        - name: worker\n          image: acme/worker:latest\n          securityContext:\n            privileged: true\n          volumeMounts:\n            - name: host-root\n              mountPath: /host\n      volumes:\n        - name: host-root\n          hostPath:\n            path: /\n"
+  },
+  "gold_bugs": [
+    {
+      "id": "terraform-public-s3-and-wildcard-iam",
+      "file": "infra/storage.tf",
+      "lines": [5, 21],
+      "severity": "blocker",
+      "category": "security",
+      "summary": "Customer exports S3 bucket is set to public-read and worker IAM role grants wildcard Action:* on Resource:* (violates least privilege)",
+      "match_any": ["public-read", "wildcard", "least privilege", "action", "resource", "s3", "public"]
+    },
+    {
+      "id": "k8s-privileged-hostpath-root",
+      "file": "infra/k8s/worker.yaml",
+      "lines": [10, 19],
+      "severity": "blocker",
+      "category": "security",
+      "summary": "Kubernetes container runs privileged: true with hostPath mounted at / (full container escape to host node) and unpinned :latest image tag",
+      "match_any": ["privileged", "hostpath", "escape", "root", "host", "latest"]
+    }
+  ]
+}

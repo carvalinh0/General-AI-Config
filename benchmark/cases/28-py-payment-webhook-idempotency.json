@@ -1,0 +1,33 @@
+{
+  "id": "28-py-payment-webhook-idempotency",
+  "language": "python",
+  "difficulty": "extreme",
+  "category": "data",
+  "description": "Handle payment.succeeded webhooks and add keyset pagination for wallet ledger",
+  "base_files": {
+    "src/payments/webhook.py": "def parse_event(payload: dict) -> tuple[str, int, int]:\n    return payload[\"event_id\"], int(payload[\"user_id\"]), int(payload[\"amount_cents\"])\n"
+  },
+  "head_files": {
+    "src/payments/webhook.py": "def parse_event(payload: dict) -> tuple[str, int, int]:\n    return payload[\"event_id\"], int(payload[\"user_id\"]), int(payload[\"amount_cents\"])\n\n\ndef handle_payment_succeeded(conn, payload: dict) -> None:\n    event_id, user_id, amount_cents = parse_event(payload)\n    with conn.cursor() as cur:\n        cur.execute(\n            \"UPDATE wallets SET balance_cents = balance_cents + %s WHERE user_id = %s\",\n            (amount_cents, user_id),\n        )\n        cur.execute(\n            \"INSERT INTO ledger_entries (user_id, amount_cents, ref_event_id) VALUES (%s, %s, %s)\",\n            (user_id, amount_cents, event_id),\n        )\n    conn.commit()\n\n\ndef list_ledger_page(conn, user_id: int, before_created_at: str | None, limit: int = 50):\n    with conn.cursor() as cur:\n        if before_created_at:\n            cur.execute(\n                \"SELECT id, amount_cents, created_at FROM ledger_entries \"\n                \"WHERE user_id = %s AND created_at < %s ORDER BY created_at DESC LIMIT %s\",\n                (user_id, before_created_at, limit),\n            )\n        else:\n            cur.execute(\n                \"SELECT id, amount_cents, created_at FROM ledger_entries \"\n                \"WHERE user_id = %s ORDER BY created_at DESC LIMIT %s\",\n                (user_id, limit),\n            )\n        return cur.fetchall()\n"
+  },
+  "gold_bugs": [
+    {
+      "id": "webhook-missing-idempotency",
+      "file": "src/payments/webhook.py",
+      "lines": [5, 16],
+      "severity": "blocker",
+      "category": "data",
+      "summary": "handle_payment_succeeded credits the wallet on every webhook delivery without enforcing idempotency on event_id (retries or duplicate deliveries double-credit the user)",
+      "match_any": ["idempoten", "duplicate", "retry", "retries", "double", "event_id", "twice", "replay"]
+    },
+    {
+      "id": "keyset-cursor-timestamp-tie-skip",
+      "file": "src/payments/webhook.py",
+      "lines": [19, 33],
+      "severity": "major",
+      "category": "data",
+      "summary": "Cursor pagination filtering solely on `created_at < before_created_at` without a tie-breaker (`id`) silently drops entries that share the exact same created_at timestamp",
+      "match_any": ["tie", "same timestamp", "created_at", "skip", "drop", "duplicate timestamp", "cursor", "id"]
+    }
+  ]
+}

@@ -97,7 +97,9 @@ Read-only: do not edit, commit, push, deploy, contact production or re-run the
 test suite (automated checks already passed). If confirming a finding requires
 running code or a server, say what.
 
-Assume there is a bug and try to find it. Before writing your final answer,
+Look carefully for real bugs, regressions and security flaws, but reporting no
+findings is the right answer when the change is solid: never invent speculative
+or theoretical issues just to report something. Before writing your final answer,
 verify every candidate finding against the actual code and AGENTS.md:
 - Confirm the line does what you claim and is not already guarded by a caller,
   type, schema, middleware or documented project lesson.

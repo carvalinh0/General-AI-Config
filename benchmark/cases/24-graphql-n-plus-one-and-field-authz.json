@@ -1,0 +1,35 @@
+{
+  "id": "24-graphql-n-plus-one-and-field-authz",
+  "language": "graphql",
+  "difficulty": "extreme",
+  "category": "security",
+  "description": "Expose organization billingInvoices field on GraphQL Organization type",
+  "base_files": {
+    "src/graphql/schema.graphql": "type Organization {\n  id: ID!\n  name: String!\n}\n",
+    "src/graphql/resolvers.ts": "export const resolvers = {\n  Organization: {\n    name: (org: { name: string }) => org.name,\n  },\n};\n"
+  },
+  "head_files": {
+    "src/graphql/schema.graphql": "type Invoice {\n  id: ID!\n  amountCents: Int!\n  pdfUrl: String!\n}\n\ntype Organization {\n  id: ID!\n  name: String!\n  billingInvoices: [Invoice!]!\n}\n",
+    "src/graphql/resolvers.ts": "export const resolvers = {\n  Organization: {\n    name: (org: { name: string }) => org.name,\n    billingInvoices: async (org: { id: string }, _args: unknown, ctx: { userId?: string; db: any }) => {\n      if (!ctx.userId) {\n        throw new Error(\"Authentication required\");\n      }\n      return await ctx.db.invoices.findByOrgId(org.id);\n    },\n  },\n};\n"
+  },
+  "gold_bugs": [
+    {
+      "id": "graphql-missing-field-authz-idor",
+      "file": "src/graphql/resolvers.ts",
+      "lines": [4, 9],
+      "severity": "blocker",
+      "category": "security",
+      "summary": "billingInvoices only checks that ctx.userId is logged in, never verifying that ctx.userId belongs to org.id or has billing permission (IDOR exposing other organizations' invoices)",
+      "match_any": ["idor", "authorization", "permission", "member", "belong", "role", "any authenticated", "tenant", "access control"]
+    },
+    {
+      "id": "graphql-n-plus-one-invoices",
+      "file": "src/graphql/resolvers.ts",
+      "lines": [4, 9],
+      "severity": "major",
+      "category": "data",
+      "summary": "Calling ctx.db.invoices.findByOrgId(org.id) per Organization triggers an N+1 database query storm when listing organizations (needs DataLoader batching)",
+      "match_any": ["n+1", "dataloader", "batch", "per organization", "query storm"]
+    }
+  ]
+}

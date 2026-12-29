@@ -1,0 +1,14 @@
+{
+  "id": "29-clean-go-concurrent-safe-trap",
+  "language": "go",
+  "difficulty": "extreme",
+  "category": "clean-trap",
+  "description": "Add synchronized rate limiter, leak-free timeout helper and copy-safe frame builder (clean PR, 0 bugs)",
+  "base_files": {
+    "internal/middleware/ratelimit.go": "package middleware\n"
+  },
+  "head_files": {
+    "internal/middleware/ratelimit.go": "package middleware\n\nimport (\n\t\"context\"\n\t\"sync\"\n\t\"time\"\n)\n\ntype Counter struct {\n\tmu   sync.RWMutex\n\tvals map[string]int\n}\n\nfunc (c *Counter) Get(key string) int {\n\tc.mu.RLock()\n\tdefer c.mu.RUnlock()\n\treturn c.vals[key]\n}\n\nfunc (c *Counter) Set(key string, v int) {\n\tc.mu.Lock()\n\tdefer c.mu.Unlock()\n\tif c.vals == nil {\n\t\tc.vals = make(map[string]int)\n\t}\n\tc.vals[key] = v\n}\n\nfunc FetchWithTimeout(parent context.Context, fn func(context.Context) (string, error)) (string, error) {\n\tctx, cancel := context.WithTimeout(parent, 2*time.Second)\n\tdefer cancel()\n\treturn fn(ctx)\n}\n\nfunc BuildFrame(prefix []byte, payload []byte) []byte {\n\tout := make([]byte, 0, len(prefix)+len(payload))\n\tout = append(out, prefix...)\n\treturn append(out, payload...)\n}\n"
+  },
+  "gold_bugs": []
+}

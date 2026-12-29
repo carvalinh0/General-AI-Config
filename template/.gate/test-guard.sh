@@ -28,7 +28,7 @@ is_test() {
 }
 
 is_gate_config() {
-  local pattern='^(\.github/(workflows|scripts|actions)/|\.(gate|agents|claude|qwen|continue)/|\.aider\.conf\.yml$)|(^|/)(AGENTS|CLAUDE|GEMINI|REVIEW)\.md$|(^|/)((GNUm|M|m)akefile(\.sh)?|\.golangci\.ya?ml|analysis_options\.yaml|eslint\.config\.[cm]?[jt]s|\.eslintrc[^/]*|(jest|vitest|vite|playwright)\.config\.([cm]?[jt]s|json)|\.gitattributes|setup\.cfg|tsconfig[^/]*\.json|\.?pytest\.(ini|toml)|\.?ruff\.toml|\.?mypy\.ini|\.coveragerc|pyrightconfig\.json|\.(mocharc|nycrc|c8rc)(\.[a-z]+)?|tox\.ini|conftest\.py)$'
+  local pattern='^(\.github/(workflows|scripts|actions)/|\.(gate|agents|claude|qwen|continue|husky)/|\.aider\.conf\.yml$)|(^|/)(AGENTS|CLAUDE|GEMINI|REVIEW)\.md$|(^|/)((GNUm|M|m)akefile(\.sh)?|\.golangci\.ya?ml|analysis_options\.yaml|eslint\.config\.[cm]?[jt]s|\.eslintrc[^/]*|biome\.jsonc?|\.prettierrc(\.[a-z]+)?|prettier\.config\.[cm]?[jt]s|bunfig\.toml|(jest|vitest|vite|playwright)\.config\.([cm]?[jt]s|json)|\.gitattributes|setup\.cfg|tsconfig[^/]*\.json|\.?pytest\.(ini|toml)|\.?ruff\.toml|\.?mypy\.ini|\.coveragerc|pyrightconfig\.json|\.(mocharc|nycrc|c8rc)(\.[a-z]+)?|tox\.ini|conftest\.py)$'
   [[ $1 =~ $pattern ]] || { [ -n "$GATE_PATHS" ] && [[ $1 =~ $GATE_PATHS ]]; }
 }
 

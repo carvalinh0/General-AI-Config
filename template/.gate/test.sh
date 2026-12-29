@@ -25,6 +25,12 @@ BASE_BRANCH=""
 GATE_PATHS=""
 LOW_RISK_PATHS='^src/ui/'
 FAST_MAX_LINES=40
+DANGEROUS_CALLS='innerHTML|subprocess|child_process|os\.(system|popen)|pickle\.loads?|yaml\.(unsafe_)?load\(|\.raw\('
+CODE_PATHS='\.(py|go|java|js|ts)$'
+SECURITY_PATHS='auth|login'
+DATA_PATHS='migration'
+CONTRACT_PATHS='openapi'
+DELIVERY_PATHS='Dockerfile'
 CONF
   # A stub: the real one would run these cases inside themselves.
   echo ':' >.gate/test.sh
@@ -276,6 +282,12 @@ for call in 'subprocess.run(x)' 'os.system(x)' 'pickle.loads(x)' 'yaml.load(x)' 
   setup
   mkdir -p src/ui && echo "$call" >src/ui/view.py
   expect "$call gets the full gate" 0 "dangerous call" review
+done
+
+for file in bunfig.toml .husky/pre-push biome.json .prettierrc prettier.config.mjs; do
+  setup
+  mkdir -p "$(dirname "$file")" && echo x >"$file"
+  expect "a change to $file fails" 1 "changes what gets checked" guard
 done
 
 exit "$failed"

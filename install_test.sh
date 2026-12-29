@@ -125,4 +125,37 @@ ln -s "$tmp/out-dir" "$dest/.gate"
 check "refuses a linked .gate" refused
 check "without writing into it" absent "$tmp/out-dir/manifest"
 
+# Piped, the installer asks the repository for its latest release.
+fresh
+git init -q -b main "$tmp/remote"
+git -C "$tmp/remote" -c user.email=t@e -c user.name=t commit -qm one --allow-empty
+mkdir -p "$tmp/pkg/repo" && cp -r "$src/template" "$tmp/pkg/repo/"
+tar -czf "$tmp/repo.tgz" -C "$tmp/pkg" repo
+piped() {
+  rm -rf "$dest" && mkdir "$dest"
+  piped_again
+}
+piped_again() {
+  REPO_URL=$tmp/remote TARBALL_URL=file://$tmp/repo.tgz bash -s -- "$dest" <"$here/install.sh" >"$tmp/out" 2>&1
+}
+# shellcheck disable=SC2329
+no_release() { ! piped && grep -q "No release" "$tmp/out"; }
+
+# A project may have a template/ of its own: piped, it must not be installed.
+mkdir -p "$tmp/project/template" && echo theirs >"$tmp/project/template/theirs"
+cd "$tmp/project"
+
+check "without a release, says so and stops" no_release
+for tag in v0.2.0 v0.9.0 v0.10.0 v0.11.0-rc1 other; do git -C "$tmp/remote" tag "$tag"; done
+piped
+check "takes the highest release, not a candidate" holds "$dest/.gate/version" v0.10.0
+piped_again
+check "names the version when nothing changes" grep -q "Already up to date (v0.10.0)" "$tmp/out"
+echo v0.9.0 >"$dest/.gate/version"
+piped_again
+check "says which version it came from" grep -q "v0.9.0 -> v0.10.0" "$tmp/out"
+REF=main piped
+check "REF picks something else" holds "$dest/.gate/version" main
+check "ignores a template/ in the current directory" absent "$dest/theirs"
+
 exit "$failed"

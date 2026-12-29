@@ -1,0 +1,14 @@
+# Changelog
+
+Versions follow [semantic versioning](https://semver.org). While the version is 0.x, a minor release may require manual steps; they are listed under it.
+
+## 0.1.0 - 2026-12-28
+
+First release.
+
+- `AGENTS.md`, `REVIEW.md` and skills for adoption and code cleanup.
+- Gate: test guard, review script, pre-push hook and CI workflows.
+- Pointers for agents that do not read `AGENTS.md`.
+- Installer that also updates, without overwriting customised files.
+
+**If you installed from `main` before this release:** run the installer again. Without a `.gate/manifest`, every differing file arrives as `.agent-config-new`. If you never edited the `.gate/` scripts, replace them with those versions: they fix ways past the test guard and review gate.

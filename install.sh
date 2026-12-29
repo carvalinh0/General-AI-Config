@@ -7,10 +7,13 @@
 #   curl -fsSL https://raw.githubusercontent.com/carvalinh0/General-AI-Config/main/install.sh | bash
 #   ... | bash -s -- /path/to/repo
 #
-# Without a path, installs into the current directory. REF picks a branch or tag.
+# Without a path, installs into the current directory. Takes the latest release;
+# REF picks a branch or tag instead. From a clone, takes what is checked out.
 set -euo pipefail
 
 repo=carvalinh0/General-AI-Config
+# Read here: inside a function, bash names a piped script "main".
+self=${BASH_SOURCE[0]:-}
 
 # A public repository needs only curl; a private one, an authenticated gh.
 download() {
@@ -19,21 +22,38 @@ download() {
   command -v gh >/dev/null && gh api "repos/$repo/tarball/$1" >"$2" 2>/dev/null
 }
 
-# Sets `src`: the template beside this script in a clone, downloaded otherwise.
+# The highest vX.Y.Z tag, empty if there is none.
+latest_release() {
+  local tags
+  tags=$(GIT_TERMINAL_PROMPT=0 git ls-remote --tags --refs "${REPO_URL:-https://github.com/$repo}" 2>/dev/null |
+    sed 's#.*refs/tags/##') ||
+    tags=$(gh api "repos/$repo/tags" --jq '.[].name' 2>/dev/null) || return 1
+  printf '%s\n' "$tags" | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } |
+    sort -t. -k1.2,1n -k2,2n -k3,3n | tail -1
+}
+
+# Sets `src` and `version`: the template beside this script in a clone,
+# downloaded otherwise.
 find_template() {
-  local script=${BASH_SOURCE[0]:-}
-  if [ -n "$script" ] && [ -d "$(dirname "$script")/template" ]; then
-    src=$(cd "$(dirname "$script")/template" && pwd)
+  if [ -n "$self" ] && [ -d "$(dirname "$self")/template" ]; then
+    src=$(cd "$(dirname "$self")/template" && pwd)
+    version=$(git -C "$src" describe --tags --always --dirty 2>/dev/null) || version=unknown
     return
   fi
-  download "${REF:-main}" "$tmp/repo.tar.gz" || {
-    echo "Could not download $repo. If it is private, run 'gh auth login'." >&2
+  version=${REF:-}
+  [ -n "$version" ] || version=$(latest_release) || version=""
+  [ -n "$version" ] || {
+    echo "No release of $repo found. Set REF to a branch or tag, such as REF=main." >&2
+    exit 1
+  }
+  download "$version" "$tmp/repo.tar.gz" || {
+    echo "Could not download $repo at $version." >&2
     exit 1
   }
   mkdir "$tmp/repo"
   tar -xzf "$tmp/repo.tar.gz" -C "$tmp/repo" --strip-components=1
   src=$tmp/repo/template
-  [ -d "$src" ] || { echo "No template/ in $repo at ${REF:-main}" >&2; exit 1; }
+  [ -d "$src" ] || { echo "No template/ in $repo at $version" >&2; exit 1; }
 }
 
 # Ignoring CR, or a CRLF checkout would look like a customisation.
@@ -127,10 +147,14 @@ main() {
   trap 'rm -rf "$tmp"' EXIT
   find_template
   manifest=$dest/.gate/manifest
-  if linked "$dest" .gate/manifest; then
-    echo "Refusing to follow a symlink: $manifest" >&2
-    exit 1
-  fi
+  local previous="" record
+  for record in manifest version; do
+    if linked "$dest" ".gate/$record"; then
+      echo "Refusing to follow a symlink: $dest/.gate/$record" >&2
+      exit 1
+    fi
+  done
+  [ ! -f "$dest/.gate/version" ] || previous=$(head -n1 "$dest/.gate/version")
   changes=0
   while IFS= read -r -d '' file; do
     sync_file "${file#"$src"/}" "$dest"
@@ -138,10 +162,14 @@ main() {
   drop_removed "$dest"
   mkdir -p "$dest/.gate"
   sort -k2 "$tmp/manifest" >"$manifest"
+  echo "$version" >"$dest/.gate/version"
+  if [ -n "$previous" ] && [ "$previous" != "$version" ]; then
+    version="$previous -> $version"
+  fi
   if [ "$changes" = 0 ]; then
-    echo "Already up to date."
+    echo "Already up to date ($version)."
   else
-    printf '\nDone. Open your agent in %s and ask it to use the adopt-agent-config skill.\n' "$dest"
+    printf '\nDone (%s). Open your agent in %s and ask it to use the adopt-agent-config skill.\n' "$version" "$dest"
   fi
 }
 

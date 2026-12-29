@@ -10,13 +10,7 @@ From the root of your repository:
 curl -fsSL https://raw.githubusercontent.com/carvalinh0/General-AI-Config/main/install.sh | bash
 ```
 
-Or pass the path: `... | bash -s -- /path/to/repo`. `REF=<branch or tag>` installs another version.
-
-While this repository is private, that URL returns 404. With an authenticated [GitHub CLI](https://cli.github.com/):
-
-```bash
-gh api repos/carvalinh0/General-AI-Config/contents/install.sh -H 'Accept: application/vnd.github.raw' | bash
-```
+It installs the latest release. Or pass the path: `... | bash -s -- /path/to/repo`. `REF=<branch or tag>` installs something else, such as `REF=main` for unreleased changes (set it on `bash`, after the pipe).
 
 A file of yours is never overwritten: if it already exists and differs, the template's version goes beside it, as `<file>.agent-config-new`.
 
@@ -30,7 +24,7 @@ On the first push or pull request that adds the gate, the guard flags the new fi
 
 ## Update
 
-Run the install command again, then review the diff. `.gate/manifest` records what was delivered (commit it):
+Run the install command again, then review the diff. `.gate/version` and `.gate/manifest` record what was delivered (commit them). [CHANGELOG.md](CHANGELOG.md) says what each release changes and what it asks of you:
 
 | Your file | Template | Result |
 |---|---|---|

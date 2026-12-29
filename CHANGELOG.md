@@ -2,6 +2,11 @@
 
 Versions follow [semantic versioning](https://semver.org). While the version is 0.x, a minor release may require manual steps; they are listed under it.
 
+## 0.8.0 - 2026-12-29
+
+- Disable AI commit and pull request attribution by default: Claude Code (`attribution: { commit: "", pr: "" }`), Qwen Code (`general.gitCoAuthor`), Aider (`attribute-*: false`) and `AGENTS.md` section 8 for every other agent (unless the repository explicitly requires it).
+- Redesigned installer output: header, sorted file list with status icons and colors (respecting `NO_COLOR` and non-TTY), cleaner agent picker with hints and cursor handling, and a summary with next steps.
+
 ## 0.7.0 - 2026-12-29
 
 - `ai-review.py`: omit generated lockfiles (`package-lock.json`, `pnpm-lock.yaml`, `uv.lock`, `Cargo.lock`, `go.sum`, etc.) from diffs and file contents (listing them in the summary), pack smaller changed files first so one huge file cannot crowd out the rest of a pull request, and count the real numbered block size against `MAX_INPUT_CHARS`.

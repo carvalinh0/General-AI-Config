@@ -69,8 +69,42 @@ recorded() {
   awk -v path="$1" 'substr($0, index($0, "  ") + 2) == path { print $1 }' "$manifest"
 }
 
+# Terminal styles: disabled when not a TTY, NO_COLOR is set, or TERM=dumb.
+c_bold="" c_dim="" c_cyan="" c_green="" c_yellow="" c_red="" c_blue="" c_reset=""
+cursor_hidden=0
+init_colors() {
+  local fd=${1:-1}
+  if [ -t "$fd" ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != dumb ]; then
+    c_bold=$'\033[1m' c_dim=$'\033[2m' c_cyan=$'\033[36m' c_green=$'\033[32m'
+    c_yellow=$'\033[33m' c_red=$'\033[31m' c_blue=$'\033[34m' c_reset=$'\033[0m'
+  else
+    c_bold="" c_dim="" c_cyan="" c_green="" c_yellow="" c_red="" c_blue="" c_reset=""
+  fi
+}
+
+cleanup() {
+  [ "$cursor_hidden" = 0 ] || printf '\033[?25h' >&2
+  [ -z "${tmp:-}" ] || rm -rf "$tmp"
+}
+
+die() {
+  init_colors 2
+  printf '  %s✗%s %s\n' "$c_red" "$c_reset" "$1" >&2
+  exit 1
+}
+
 report() {
-  printf '%-9s %s\n' "$1" "$2"
+  local kind=$1 msg=$2 sym color
+  case $kind in
+    added)    sym="+" color=$c_green  n_added=$((n_added + 1)) ;;
+    updated)  sym="~" color=$c_blue   n_updated=$((n_updated + 1)) ;;
+    conflict) sym="!" color=$c_yellow n_conflict=$((n_conflict + 1)) ;;
+    removed)  sym="-" color=$c_red    n_removed=$((n_removed + 1)) ;;
+    kept)     sym="·" color=$c_dim    n_kept=$((n_kept + 1)) ;;
+    skipped)  sym="·" color=$c_dim    n_skipped=$((n_skipped + 1)) ;;
+    *)        sym=" " color="" ;;
+  esac
+  printf '  %s%s %-9s%s %s\n' "$color" "$sym" "$kind" "$c_reset" "$msg"
   changes=$((changes + 1))
 }
 
@@ -176,14 +210,34 @@ parse_agents() {
   echo "${words[*]:-none}"
 }
 
+hint_of() {
+  case $1 in
+    claude) echo "CLAUDE.md, permissions, skills" ;;
+    gemini) echo "GEMINI.md" ;;
+    qwen) echo ".qwen/settings.json" ;;
+    aider) echo ".aider.conf.yml" ;;
+    continue) echo ".continue/rules/agents.md" ;;
+  esac
+}
+
 # The list with its boxes; `checked` and `cursor` belong to ask_agents.
 draw_agents() {
-  local i=0 name box pointer
+  local i=0 name box pointer mark_c name_c
   for name in $known; do
-    box="[ ]" pointer=" "
-    [ "${checked[i]}" = 0 ] || box="[x]"
-    [ "$i" != "$cursor" ] || pointer=">"
-    printf '\r%s %s %s\033[K\n' "$pointer" "$box" "$name"
+    if [ "${checked[i]}" = 0 ]; then
+      box="[ ]" mark_c=$c_dim
+    else
+      box="[x]" mark_c=$c_green
+    fi
+    if [ "$i" = "$cursor" ]; then
+      pointer="${c_cyan}❯${c_reset}" name_c=$c_bold
+    else
+      pointer=" " name_c=""
+    fi
+    printf '\r  %s %s%s%s %s%-10s%s %s%s%s\033[K\n' \
+      "$pointer" "$mark_c" "$box" "$c_reset" \
+      "$name_c" "$name" "$c_reset" \
+      "$c_dim" "$(hint_of "$name")" "$c_reset"
     i=$((i + 1))
   done >&2
 }
@@ -218,19 +272,27 @@ ask_agents() {
     echo all
     return
   }
+  init_colors 2
   for name in $known; do
     names+=("$name")
     checked+=(1)
   done
   {
-    echo "Antigravity, Codex, Copilot, Cursor and others read AGENTS.md: nothing to choose."
-    echo "Which of these do you use as well?"
-    echo "Arrows move, space checks, a checks all or none, Enter confirms."
+    printf '\n  %s%sdotgate%s\n' "$c_bold" "$c_cyan" "$c_reset"
+    printf '  %s──────────────────────────────────────────%s\n' "$c_dim" "$c_reset"
+    printf '  %sAntigravity, Codex, Copilot, Cursor and others read AGENTS.md automatically.%s\n' "$c_dim" "$c_reset"
+    printf '  %sAlso install config files for:%s  %s(↑/↓ move · space toggle · a all · enter ok)%s\n\n' \
+      "$c_bold" "$c_reset" "$c_dim" "$c_reset"
   } >&2
+  if [ -t 2 ]; then
+    printf '\033[?25l' >&2
+    cursor_hidden=1
+  fi
   exec 3<"$tty"
   draw_agents
   while :; do
     IFS= read -rsn1 key <&3 || {
+      [ "$cursor_hidden" = 0 ] || { printf '\033[?25h' >&2; cursor_hidden=0; }
       echo "The terminal closed before the choice was confirmed." >&2
       return 1
     }
@@ -244,6 +306,10 @@ ask_agents() {
     draw_agents
   done
   exec 3<&-
+  if [ "$cursor_hidden" = 1 ]; then
+    printf '\033[?25h' >&2
+    cursor_hidden=0
+  fi
   for name in "${names[@]}"; do
     [ "${checked[i]}" = 0 ] || chosen+=("$name")
     i=$((i + 1))
@@ -292,15 +358,14 @@ main() {
     esac
   done
   dest=${dest:-.}
-  command -v git >/dev/null || { echo "Missing tool: git" >&2; exit 1; }
-  [ -d "$dest" ] || { echo "Not a directory: $dest" >&2; exit 1; }
+  command -v git >/dev/null || die "Missing tool: git"
+  [ -d "$dest" ] || die "Not a directory: $dest"
   dest=$(cd "$dest" && pwd)
   if [ "$dest" = / ] || [ "$dest" = "${HOME:-}" ]; then
-    echo "Refusing to install into $dest: run it inside a repository." >&2
-    exit 1
+    die "Refusing to install into $dest: run it inside a repository."
   fi
   tmp=$(mktemp -d)
-  trap 'rm -rf "$tmp"' EXIT
+  trap cleanup EXIT
   agents=$(select_agents "$agents" "$dest")
   find_template
   keep_agents "$agents"
@@ -308,27 +373,50 @@ main() {
   local previous="" record
   for record in manifest version agents; do
     if linked "$dest" ".gate/$record"; then
-      echo "Refusing to follow a symlink: $dest/.gate/$record" >&2
-      exit 1
+      die "Refusing to follow a symlink: $dest/.gate/$record"
     fi
   done
   [ ! -f "$dest/.gate/version" ] || previous=$(head -n1 "$dest/.gate/version")
-  changes=0
+  local display_ver=$version
+  if [ -n "$previous" ] && [ "$previous" != "$version" ]; then
+    display_ver="$previous -> $version"
+  fi
+  init_colors 1
+  printf '\n  %s%sdotgate%s  %s%s%s\n' "$c_bold" "$c_cyan" "$c_reset" "$c_dim" "$display_ver" "$c_reset"
+  printf '  %s──────────────────────────────────────────%s\n' "$c_dim" "$c_reset"
+  printf '  %starget%s   %s\n' "$c_dim" "$c_reset" "$dest"
+  printf '  %sagents%s   %s\n\n' "$c_dim" "$c_reset" "${agents// /, }"
+  changes=0 n_added=0 n_updated=0 n_conflict=0 n_removed=0 n_kept=0 n_skipped=0
   while IFS= read -r -d '' file; do
     sync_file "${file#"$src"/}" "$dest"
-  done < <(find "$src" -type f -print0)
+  done < <(find "$src" -type f -print0 | LC_ALL=C sort -z)
   drop_removed "$dest"
   mkdir -p "$dest/.gate"
   sort -k2 "$tmp/manifest" >"$manifest"
   echo "$version" >"$dest/.gate/version"
   echo "$agents" >"$dest/.gate/agents"
-  if [ -n "$previous" ] && [ "$previous" != "$version" ]; then
-    version="$previous -> $version"
-  fi
   if [ "$changes" = 0 ]; then
-    echo "Already up to date ($version)."
+    printf '  %s✓%s Already up to date (%s).\n\n' "$c_green" "$c_reset" "$display_ver"
   else
-    printf '\nDone (%s). Open your agent in %s and ask it to use the adopt-agent-config skill.\n' "$version" "$dest"
+    local verb="Installed" stats=""
+    [ -z "$previous" ] || verb="Updated"
+    [ "$n_added" -eq 0 ] || stats+="${stats:+, }${n_added} added"
+    [ "$n_updated" -eq 0 ] || stats+="${stats:+, }${n_updated} updated"
+    [ "$n_conflict" -eq 0 ] || stats+="${stats:+, }${n_conflict} conflict"
+    [ "$n_removed" -eq 0 ] || stats+="${stats:+, }${n_removed} removed"
+    [ "$n_kept" -eq 0 ] || stats+="${stats:+, }${n_kept} kept"
+    [ "$n_skipped" -eq 0 ] || stats+="${stats:+, }${n_skipped} skipped"
+    printf '\n  %s──────────────────────────────────────────%s\n' "$c_dim" "$c_reset"
+    printf '  %s✓%s %s%s dotgate%s %s(%s)%s  %s·  %s%s\n\n' \
+      "$c_green" "$c_reset" "$c_bold" "$verb" "$c_reset" \
+      "$c_dim" "$display_ver" "$c_reset" "$c_dim" "$stats" "$c_reset"
+    printf '  %sNext steps:%s\n' "$c_bold" "$c_reset"
+    printf '    %s1.%s Open your agent in %s%s%s and ask:\n' "$c_dim" "$c_reset" "$c_cyan" "$dest" "$c_reset"
+    printf '       %suse the adopt-agent-config skill%s\n' "$c_bold" "$c_reset"
+    if [ "$n_conflict" -gt 0 ]; then
+      printf '    %s2.%s Review the %s*.agent-config-new%s files during adoption.\n' "$c_dim" "$c_reset" "$c_yellow" "$c_reset"
+    fi
+    printf '\n'
   fi
 }
 

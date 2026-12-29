@@ -13,6 +13,7 @@ It is off until you set these in the repository's Actions settings:
 | `AI_REVIEW_MODEL` | variable | required where there is no default |
 | `AI_REVIEW_BASE_URL` | variable | only for `custom`, or another region |
 | `AI_REVIEW_FAIL_ON` | variable | `blocker` or `major` to fail the job; unset, it only comments |
+| `AI_REVIEW_MODE` | variable | `bundled` (default, max 2 calls: General + optional Security) or `split` (one call per role) |
 
 ## Providers
 
@@ -36,9 +37,9 @@ With Ollama the default context is small: set `OLLAMA_CONTEXT_LENGTH` to 64000 o
 ## Before turning it on
 
 - The diff and the changed files are **sent to the provider**.
-- **Cost:** every push, and every edit of the pull request's title or description, calls the model again. The diff goes first in the request, so providers with a prompt cache charge less for the second reviewer onwards.
-- **Comments:** one already made on a line is not repeated; repeats are folded into the summary.
-- **Limits:** the model sees the diff, the changed files and `AGENTS.md`, not the callers. It does not replace a human reviewer.
+- **Cost & telemetry:** by default (`AI_REVIEW_MODE=bundled`), all non-security roles run in one General call and Security stays isolated as a second call when triggered (at most 2 calls per pull request). Large edited files send focused numbered excerpts (header + context windows around changed hunks) instead of thousands of untouched lines. When `AI_REVIEW_FAIL_ON` is unset, editing the pull request title or description skips calling the model completely, and follow-up pushes run an incremental review of only the new commits. Each review reports token and cache usage (`Usage: ...`) in the summary (and in JSON stdout when run locally without `PR_NUMBER`).
+- **Comments:** duplicate findings on the same line across tracks are deduplicated; one already made on a line is not repeated (repeats are folded into the summary).
+- **Context & limits:** the model sees the diff, changed-file context, deterministic `<callers>` references outside the diff (via `git grep` on modified symbols), and `AGENTS.md`. It does not execute code or replace a human reviewer.
 - A pull request can try to talk the model into approving it. Nothing from it is executed and the model has no tools, but treat an empty review as weak evidence.
 - **Forks** are not reviewed automatically: a maintainer runs the workflow with the pull request number. That run does not report on the pull request, so a required `review` check keeps it waiting for an administrator.
 

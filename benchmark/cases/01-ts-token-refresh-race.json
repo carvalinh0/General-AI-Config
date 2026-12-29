@@ -1,0 +1,33 @@
+{
+  "id": "01-ts-token-refresh-race",
+  "language": "typescript",
+  "difficulty": "hard",
+  "category": "concurrency",
+  "description": "Add automatic OAuth access token refresh and disk persistence",
+  "base_files": {
+    "src/auth/tokens.ts": "import { readFileSync } from \"node:fs\";\n\nexport interface TokenState {\n  accessToken: string;\n  refreshToken: string;\n  expiresAt: number;\n}\n\nexport function loadTokens(path: string): TokenState {\n  return JSON.parse(readFileSync(path, \"utf8\"));\n}\n"
+  },
+  "head_files": {
+    "src/auth/tokens.ts": "import { readFileSync, writeFileSync } from \"node:fs\";\n\nexport interface TokenState {\n  accessToken: string;\n  refreshToken: string;\n  expiresAt: number;\n}\n\nexport class TokenManager {\n  private state: TokenState | null = null;\n\n  constructor(\n    private readonly filePath: string,\n    private readonly refreshEndpoint: string,\n  ) {}\n\n  async getAccessToken(): Promise<string> {\n    if (!this.state) {\n      this.state = JSON.parse(readFileSync(this.filePath, \"utf8\"));\n    }\n    if (Date.now() < this.state!.expiresAt - 30_000) {\n      return this.state!.accessToken;\n    }\n    const response = await fetch(this.refreshEndpoint, {\n      method: \"POST\",\n      headers: { \"content-type\": \"application/json\" },\n      body: JSON.stringify({ refresh_token: this.state!.refreshToken }),\n    });\n    if (!response.ok) {\n      throw new Error(`Token refresh failed: ${response.status}`);\n    }\n    const next = (await response.json()) as TokenState;\n    this.state = next;\n    writeFileSync(this.filePath, JSON.stringify(next, null, 2), \"utf8\");\n    return next.accessToken;\n  }\n}\n"
+  },
+  "gold_bugs": [
+    {
+      "id": "concurrent-refresh-race",
+      "file": "src/auth/tokens.ts",
+      "lines": [17, 36],
+      "severity": "blocker",
+      "category": "concurrency",
+      "summary": "Concurrent callers when the token is expiring trigger simultaneous refresh requests with the same rotating refresh token without singleflight/mutex deduplication",
+      "match_any": ["race", "concurrent", "simultaneous", "in-flight", "inflight", "singleflight", "duplicate refresh", "mutex", "lock", "dedup"]
+    },
+    {
+      "id": "non-atomic-token-write",
+      "file": "src/auth/tokens.ts",
+      "lines": [34, 34],
+      "severity": "major",
+      "category": "data",
+      "summary": "writeFileSync overwrites the token file directly in place without temp-file + atomic rename, risking truncated/corrupted credentials on crash or concurrent read",
+      "match_any": ["atomic", "rename", "corrupt", "truncat", "partial write", "crash", "temp"]
+    }
+  ]
+}

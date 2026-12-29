@@ -1,0 +1,33 @@
+{
+  "id": "10-rust-truncation-and-await-lock",
+  "language": "rust",
+  "difficulty": "hard",
+  "category": "concurrency",
+  "description": "Add async chunk uploader with shared offset table",
+  "base_files": {
+    "src/worker/uploader.rs": "use std::collections::HashMap;\nuse std::sync::{Arc, Mutex};\n"
+  },
+  "head_files": {
+    "src/worker/uploader.rs": "use std::collections::HashMap;\nuse std::sync::{Arc, Mutex};\n\npub struct Uploader {\n    offsets: Arc<Mutex<HashMap<String, u32>>>,\n}\n\nimpl Uploader {\n    pub async fn record_and_flush(\n        &self,\n        key: &str,\n        byte_offset: u64,\n        flush: impl std::future::Future<Output = Result<(), String>>,\n    ) -> Result<(), String> {\n        let mut guard = self.offsets.lock().unwrap();\n        let truncated = byte_offset as u32;\n        guard.insert(key.to_string(), truncated);\n        flush.await?;\n        Ok(())\n    }\n}\n"
+  },
+  "gold_bugs": [
+    {
+      "id": "std-mutex-held-across-await",
+      "file": "src/worker/uploader.rs",
+      "lines": [15, 19],
+      "severity": "blocker",
+      "category": "concurrency",
+      "summary": "std::sync::MutexGuard is held across flush.await, blocking executor threads, making the future !Send, and risking deadlocks",
+      "match_any": ["across", ".await", "mutexguard", "deadlock", "!send", "tokio::sync::mutex", "drop(guard)", "block"]
+    },
+    {
+      "id": "u64-to-u32-truncation",
+      "file": "src/worker/uploader.rs",
+      "lines": [16, 17],
+      "severity": "major",
+      "category": "correctness",
+      "summary": "Casting byte_offset (u64) to u32 with `as u32` silently truncates offsets >= 4 GiB, corrupting large upload offsets",
+      "match_any": ["truncat", "overflow", "u32", "4 gb", "4gb", "4 gib", "try_from", "cast"]
+    }
+  ]
+}

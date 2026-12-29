@@ -1,0 +1,33 @@
+{
+  "id": "14-react-stale-async-and-double-submit",
+  "language": "typescript",
+  "difficulty": "hard",
+  "category": "ui",
+  "description": "Add live catalog search and checkout submit screen",
+  "base_files": {
+    "src/screens/CheckoutScreen.tsx": "export interface Item { id: string; name: string; }\n"
+  },
+  "head_files": {
+    "src/screens/CheckoutScreen.tsx": "import React, { useEffect, useState } from \"react\";\n\nexport interface Item { id: string; name: string; }\n\nexport function CheckoutScreen({\n  validateCart,\n  chargeCard,\n}: {\n  validateCart: () => Promise<boolean>;\n  chargeCard: () => Promise<void>;\n}) {\n  const [query, setQuery] = useState(\"\");\n  const [results, setResults] = useState<Item[]>([]);\n  const [submitting, setSubmitting] = useState(false);\n\n  useEffect(() => {\n    if (!query) return;\n    fetch(`/api/search?q=${encodeURIComponent(query)}`)\n      .then((r) => r.json())\n      .then((data: Item[]) => setResults(data));\n  }, [query]);\n\n  async function handlePay() {\n    if (submitting) return;\n    const ok = await validateCart();\n    if (!ok) return;\n    setSubmitting(true);\n    try {\n      await chargeCard();\n    } finally {\n      setSubmitting(false);\n    }\n  }\n\n  return (\n    <div>\n      <input aria-label=\"Search\" value={query} onChange={(e) => setQuery(e.target.value)} />\n      <ul>{results.map((it) => <li key={it.id}>{it.name}</li>)}</ul>\n      <button type=\"button\" disabled={submitting} onClick={handlePay}>Pay now</button>\n    </div>\n  );\n}\n"
+  },
+  "gold_bugs": [
+    {
+      "id": "stale-search-response",
+      "file": "src/screens/CheckoutScreen.tsx",
+      "lines": [16, 21],
+      "severity": "major",
+      "category": "ui",
+      "summary": "useEffect fetch has no AbortController or cancellation guard, so a slower earlier search response can resolve after a newer query (or after clearing query) and overwrite newer results",
+      "match_any": ["abort", "stale", "race", "cancel", "out-of-order", "out of order", "older", "overwrite", "cleanup"]
+    },
+    {
+      "id": "double-submit-before-busy",
+      "file": "src/screens/CheckoutScreen.tsx",
+      "lines": [23, 33],
+      "severity": "blocker",
+      "category": "ui",
+      "summary": "setSubmitting(true) is called only after await validateCart(), leaving a window where double-clicking Pay now triggers duplicate chargeCard() calls",
+      "match_any": ["double", "duplicate", "submitting", "busy", "before", "validatecart", "twice", "race", "re-entr"]
+    }
+  ]
+}

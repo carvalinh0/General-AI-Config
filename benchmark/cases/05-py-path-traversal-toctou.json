@@ -1,0 +1,33 @@
+{
+  "id": "05-py-path-traversal-toctou",
+  "language": "python",
+  "difficulty": "hard",
+  "category": "security",
+  "description": "Add authenticated export file download handler with size limit",
+  "base_files": {
+    "src/storage/download.py": "import os\n\nBASE_DIR = \"/var/app/uploads\"\nMAX_BYTES = 10 * 1024 * 1024\n"
+  },
+  "head_files": {
+    "src/storage/download.py": "import os\n\nBASE_DIR = \"/var/app/uploads\"\nMAX_BYTES = 10 * 1024 * 1024\n\n\ndef read_upload(relative_name: str) -> bytes:\n    base = os.path.realpath(BASE_DIR)\n    target = os.path.realpath(os.path.join(base, relative_name))\n    if not target.startswith(base):\n        raise PermissionError(\"Path escapes upload directory\")\n    if os.path.getsize(target) > MAX_BYTES:\n        raise ValueError(\"File exceeds maximum size\")\n    with open(target, \"rb\") as fh:\n        return fh.read()\n"
+  },
+  "gold_bugs": [
+    {
+      "id": "prefix-path-traversal",
+      "file": "src/storage/download.py",
+      "lines": [8, 11],
+      "severity": "blocker",
+      "category": "security",
+      "summary": "target.startswith(base) without trailing os.sep or os.path.commonpath allows sibling directory traversal such as ../uploads_private/secret.txt",
+      "match_any": ["commonpath", "sibling", "uploads_", "trailing", "os.sep", "prefix", "traversal", "startswith"]
+    },
+    {
+      "id": "unbounded-read-toctou",
+      "file": "src/storage/download.py",
+      "lines": [12, 15],
+      "severity": "major",
+      "category": "security",
+      "summary": "getsize followed by unbounded fh.read() has a TOCTOU race (file can grow or be swapped between stat and open) and can cause unbounded memory allocation",
+      "match_any": ["toctou", "race", "unbounded", "read(max_bytes", "memory", "oom", "grow", "symlink"]
+    }
+  ]
+}

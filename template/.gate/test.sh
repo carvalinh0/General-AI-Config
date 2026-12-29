@@ -32,6 +32,8 @@ SECURITY_PATHS='auth|login'
 DATA_PATHS='migration'
 CONTRACT_PATHS='openapi'
 DELIVERY_PATHS='Dockerfile'
+UI_PATHS='^src/screens/'
+REVIEW_SPLIT_LINES=100
 CONF
   # A stub: the real one would run these cases inside themselves.
   echo ':' >.gate/test.sh
@@ -312,7 +314,7 @@ setup
 echo '{}' >data.json
 expect "an unmapped file still gets default reviewers locally" 0 "- Security" review
 
-for file in .github/copilot-instructions.md .cursorrules eslint-suppressions.json knip.json clippy.toml; do
+for file in .github/copilot-instructions.md .cursorrules .opencode/agents/dotgate-reviewer.md eslint-suppressions.json knip.json clippy.toml; do
   setup
   mkdir -p "$(dirname "$file")" && echo x >"$file"
   expect "a change to $file fails" 1 "changes what gets checked" guard
@@ -329,5 +331,72 @@ expect "dependencies in Cargo.toml pass" 0 "No test was removed" guard
 setup
 printf '[lints.clippy]\nall = "allow"\n' >Cargo.toml
 expect "lints in Cargo.toml fail" 1 "changes what gets checked" guard
+
+setup
+mkdir src/screens && echo 'x = 1' >src/screens/home.py
+expect "a screen gets the UI reviewer" 0 "- UI, accessibility and async state" review
+
+setup
+echo 'x = 1' >src/core.py
+expect "other code does not" 0 "" bash -c '! BASE=main bash .gate/review.sh | grep -q "UI, accessibility"'
+expect "a small change is not split" 0 "" bash -c '! BASE=main bash .gate/review.sh | grep -q "Large change"'
+
+setup
+seq 101 >src/core.py
+expect "a large change asks for reviewers per area" 0 "Large change (101 lines" review
+
+# A project updated from an older template keeps its config.sh.
+setup
+git checkout -q main
+echo 'unset UI_PATHS REVIEW_SPLIT_LINES' >>.gate/config.sh
+git commit -qam old-config
+git checkout -q change && git merge -q main
+echo 'x = 1' >src/core.py
+expect "a config.sh without the UI settings still works" 0 "Correctness and regression" review
+
+setup
+echo 'x = 1' >src/core.py
+expect "non-security change plans 1 General subagent" 0 "Plan: 1 subagent — General" review
+
+setup
+mkdir -p src/auth && echo 'x = 1' >src/auth/login.py
+expect "security change plans 2 subagents" 0 "Plan: 2 subagents" review
+expect "security-matched files are listed" 0 "src/auth/login.py" review
+expect "FULL=1 plans separate subagents per role" 0 "Plan: separate subagent per role (FULL=1)" env BASE=main FULL=1 bash .gate/review.sh
+
+setup
+echo 'x = 1' >src/core.py
+seq 200 >package-lock.json
+printf 'PNG\0data' >logo.png
+expect "lockfile lines do not trigger Large change" 0 "" bash -c '! BASE=main bash .gate/review.sh | grep -q "Large change"'
+expect "--diff includes untracked code and omits lockfiles/assets" 0 "Omitted lockfiles/assets" bash -c 'out=$(BASE=main bash .gate/review.sh --diff); grep -q "+x = 1" <<<"$out" && ! grep -q "+200" <<<"$out" && printf "%s" "$out"'
+expect "--diff can filter to a single path" 0 "+x = 1" bash -c 'BASE=main bash .gate/review.sh --diff -- src/core.py'
+
+setup
+echo 'a = 1' >src/core.py
+git add -A && git commit -qm first
+rev1=$(git rev-parse HEAD)
+echo 'b = 2' >>src/core.py
+expect "--diff <rev> shows only incremental changes" 0 "+b = 2" bash -c 'out=$(bash .gate/review.sh --diff "'"$rev1"'"); ! grep -q "+a = 1" <<<"$out" && printf "%s" "$out"'
+
+# PreToolUse shunt hook (context protection & gate guard).
+setup
+seq 10 >src/small.py
+seq 400 >src/large.py
+seq 50 >bun.lock
+# shellcheck disable=SC2329
+shunt() { printf '%s' "$1" | python3 -I .gate/hooks/shunt.py; }
+expect "shunt allows reading a small file" 0 "" bash -c '[ -z "$(printf "{\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"src/small.py\"}}" | python3 -I .gate/hooks/shunt.py)" ]'
+expect "shunt blocks unbounded Read on a large file" 0 "dotgate-reader" shunt '{"tool_name":"Read","tool_input":{"file_path":"src/large.py"}}'
+expect "shunt allows bounded Read on a large file" 0 "" bash -c '[ -z "$(printf "{\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"src/large.py\",\"offset\":1,\"limit\":100}}" | python3 -I .gate/hooks/shunt.py)" ]'
+expect "shunt exempts dotgate-reader on large files" 0 "" bash -c '[ -z "$(printf "{\"tool_name\":\"Read\",\"agent_type\":\"dotgate-reader\",\"tool_input\":{\"file_path\":\"src/large.py\"}}" | python3 -I .gate/hooks/shunt.py)" ]'
+expect "shunt blocks direct Read of lockfiles" 0 "permissionDecision" shunt '{"tool_name":"Read","tool_input":{"file_path":"bun.lock"}}'
+expect "shunt exempts dotgate-reader on lockfiles" 0 "" bash -c '[ -z "$(printf "{\"tool_name\":\"Read\",\"agent_type\":\"dotgate-reader\",\"tool_input\":{\"file_path\":\"bun.lock\"}}" | python3 -I .gate/hooks/shunt.py)" ]'
+expect "shunt blocks git push --no-verify" 0 "no-verify" shunt '{"tool_name":"Bash","tool_input":{"command":"git push --no-verify origin main"}}'
+expect "shunt allows normal git push" 0 "" bash -c '[ -z "$(printf "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git push origin feat\"}}" | python3 -I .gate/hooks/shunt.py)" ]'
+expect "shunt blocks raw cat of lockfiles" 0 "permissionDecision" shunt '{"tool_name":"Bash","tool_input":{"command":"cat bun.lock"}}'
+expect "shunt allows grep on lockfiles" 0 "" bash -c '[ -z "$(printf "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"cat bun.lock | grep zod\"}}" | python3 -I .gate/hooks/shunt.py)" ]'
+expect "DOTGATE_SHUNT=0 disables shunt" 0 "" bash -c '[ -z "$(printf "{\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"src/large.py\"}}" | DOTGATE_SHUNT=0 python3 -I .gate/hooks/shunt.py)" ]'
+expect "shunt fails open on invalid JSON" 0 "" bash -c '[ -z "$(printf "not-json" | python3 -I .gate/hooks/shunt.py)" ]'
 
 exit "$failed"

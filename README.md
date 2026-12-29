@@ -49,5 +49,6 @@ The first push is flagged because it adds the gate itself. Review the files, the
 | [Installing and updating](docs/install.md) | choosing agents, updates, the files installed, compatible agents, requirements |
 | [The gate](docs/gate.md) | the test guard, required checks and what they do not protect |
 | [AI review](docs/ai-review.md) | setup, providers, costs, open-weight models |
-| [Recommended tools](docs/tools.md) | memory and sandbox for agents |
+| [Recommended tools](docs/tools.md) | memory, sandbox and optional skills for agents |
+| [Benchmark](benchmark/README.md) | multilingual code review benchmark (Recall, Precision, F1, F2 and token cost) |
 | [Changelog](CHANGELOG.md) | what each release changes and asks of you |

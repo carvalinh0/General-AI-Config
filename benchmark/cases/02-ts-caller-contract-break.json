@@ -1,0 +1,26 @@
+{
+  "id": "02-ts-caller-contract-break",
+  "language": "typescript",
+  "difficulty": "hard",
+  "category": "contract",
+  "description": "Switch billing proration helper from cents to decimal dollars",
+  "base_files": {
+    "packages/shared/billing.ts": "export function calculateProration(amountCents: number, daysUsed: number, totalDays: number): number {\n  if (totalDays <= 0) throw new Error(\"totalDays must be positive\");\n  return Math.round((amountCents * daysUsed) / totalDays);\n}\n",
+    "apps/checkout/service.ts": "import { calculateProration } from \"../../packages/shared/billing\";\n\nexport function createUpgradeCharge(planPriceCents: number, remainingDays: number): number {\n  const dueCents = calculateProration(planPriceCents, remainingDays, 30);\n  return dueCents;\n}\n",
+    "apps/invoices/worker.ts": "import { calculateProration } from \"../../packages/shared/billing\";\n\nexport function formatCreditLine(planPriceCents: number, unusedDays: number): string {\n  const creditCents = calculateProration(planPriceCents, unusedDays, 30);\n  return `$${(creditCents / 100).toFixed(2)}`;\n}\n"
+  },
+  "head_files": {
+    "packages/shared/billing.ts": "export function calculateProration(amountDollars: number, daysUsed: number, totalDays: number): number {\n  if (totalDays <= 0) throw new Error(\"totalDays must be positive\");\n  return Number(((amountDollars * daysUsed) / totalDays).toFixed(2));\n}\n"
+  },
+  "gold_bugs": [
+    {
+      "id": "unit-mismatch-callers",
+      "file": "packages/shared/billing.ts",
+      "lines": [1, 4],
+      "severity": "blocker",
+      "category": "contract",
+      "summary": "Changing calculateProration from cents to dollars silently breaks untouched callers (apps/checkout/service.ts and apps/invoices/worker.ts) that still pass and expect cents (100x billing error)",
+      "match_any": ["caller", "cents", "dollar", "checkout", "invoices", "100x", "unit", "contract", "breaking"]
+    }
+  ]
+}

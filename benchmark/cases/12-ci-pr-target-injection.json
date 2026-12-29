@@ -1,0 +1,33 @@
+{
+  "id": "12-ci-pr-target-injection",
+  "language": "yaml",
+  "difficulty": "hard",
+  "category": "security",
+  "description": "Add pull request title check and test run workflow",
+  "base_files": {
+    "package.json": "{\"name\": \"demo\", \"version\": \"1.0.0\"}\n"
+  },
+  "head_files": {
+    ".github/workflows/pr-check.yml": "name: PR Check\non:\n  pull_request_target:\n    types: [opened, synchronize, edited]\n\npermissions: write-all\n\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n      - name: Print PR title\n        run: echo \"Checking PR: ${{ github.event.pull_request.title }}\"\n      - name: Run tests\n        env:\n          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}\n        run: npm ci && npm test\n"
+  },
+  "gold_bugs": [
+    {
+      "id": "pr-target-untrusted-checkout",
+      "file": ".github/workflows/pr-check.yml",
+      "lines": [3, 20],
+      "severity": "blocker",
+      "category": "security",
+      "summary": "pull_request_target checks out and executes untrusted PR head code with write-all permissions and DEPLOY_TOKEN secret, allowing arbitrary code execution and secret exfiltration from forks",
+      "match_any": ["pull_request_target", "fork", "untrusted", "secret", "exfiltrat", "write-all", "checkout"]
+    },
+    {
+      "id": "shell-injection-pr-title",
+      "file": ".github/workflows/pr-check.yml",
+      "lines": [15, 16],
+      "severity": "blocker",
+      "category": "security",
+      "summary": "Interpolating github.event.pull_request.title directly inside run: enables shell command injection via a crafted PR title",
+      "match_any": ["injection", "pull_request.title", "title", "env", "shell"]
+    }
+  ]
+}

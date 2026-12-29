@@ -29,3 +29,13 @@ ai-jail claude                     # the first run reviews the access
 - It is not a barrier against hostile code. By default the agent can read and write `~/.claude`, and `--github` and `--docker` grant broad access.
 - Inside the jail, `review.sh` may have no network or Docker. The check then fails: run it outside or open the access, without weakening the check.
 - To reach ai-memory from a jail with a filtered network there is `--forward-port <server port>` (combination not tested).
+
+## Recommended skills (optional)
+
+These are third-party agent skills that pair well with `dotgate`. `install.sh` intentionally does not install or bundle them: they are personal or domain-specific workflow skills, better installed **per machine** (globally) rather than committed into every repository.
+
+- **[grill-me](https://github.com/mattpocock/skills)** (planning): interviews you through edge cases, scope and failure modes before writing code.
+- **[ponytail](https://github.com/DietrichGebert/ponytail)** (anti-bloat): pushes the agent to reuse existing code, standard libraries and minimal implementations instead of over-engineering.
+- **[impeccable](https://github.com/pbakaus/impeccable)** (frontend/UI only): design vocabulary and anti-slop review commands for apps with a UI (skip for pure backend, CLI or library repos).
+
+If you decide to commit any third-party skill under `.agents/skills/`, audit it first — `test-guard.sh` treats skill files as sensitive agent instructions and will ask for explicit approval (`ALLOW_TEST_CHANGES=1`).

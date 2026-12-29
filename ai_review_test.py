@@ -31,9 +31,16 @@ class Fake(BaseHTTPRequestHandler):
         if "/pulls/" in self.path:
             answer = {}
         elif self.path.endswith("/messages"):
-            answer = {"stop_reason": reply["stop"] or "end_turn", "content": [{"type": "text", "text": reply["text"]}]}
+            answer = {
+                "stop_reason": reply["stop"] or "end_turn",
+                "content": [{"type": "text", "text": reply["text"]}],
+                "usage": {"input_tokens": 120, "cache_read_input_tokens": 80, "output_tokens": 40},
+            }
         else:
-            answer = {"choices": [{"finish_reason": reply["stop"] or "stop", "message": {"content": reply["text"]}}]}
+            answer = {
+                "choices": [{"finish_reason": reply["stop"] or "stop", "message": {"content": reply["text"]}}],
+                "usage": {"prompt_tokens": 200, "prompt_tokens_details": {"cached_tokens": 50}, "completion_tokens": 30},
+            }
         data = json.dumps(answer).encode()
         status = reply["status"]
         if "/pulls/" not in self.path and reply["busy"]:
@@ -266,6 +273,142 @@ sent = models()[0][2]["messages"][1]["content"]
 check("a huge file does not crowd out smaller changed files", r.returncode == 0
       and "1\ty = 2" in sent and "src/a_huge.py" in posted()[0]["body"]
       and len(sent) <= 400_500, r)
+
+# Multi-area PR bundles non-security roles into 1 General call (and isolates Security).
+MULTI = {
+    "src/core.py": "a = 1\nb = 2\n",
+    "src/migration.sql": "CREATE TABLE x (id INT);\n",
+    "Dockerfile": "FROM alpine:3.20\n",
+    "openapi.yaml": "openapi: 3.1.0\n",
+    "src/screens/home.tsx": "export const Home = () => null;\n",
+}
+r = review(MULTI)
+check("bundled mode collapses non-security roles into 1 call", r.returncode == 0
+      and len(models()) == 1
+      and "Role: correctness reviewer" in models()[0][2]["messages"][1]["content"]
+      and "Role: data reviewer" in models()[0][2]["messages"][1]["content"]
+      and "Role: UI reviewer" in models()[0][2]["messages"][1]["content"], r)
+
+r = review({**MULTI, "src/auth.py": "token = 'x'\n"})
+check("bundled mode keeps Security isolated as a 2nd call", r.returncode == 0
+      and len(models()) == 2
+      and any("Role: security reviewer" in m[2]["messages"][1]["content"] for m in models()), r)
+
+r = review(MULTI, AI_REVIEW_MODE="split")
+check("split mode runs each required role separately", r.returncode == 0 and len(models()) == 5, r)
+
+r = review(CODE, AI_REVIEW_MODE="invalid")
+check("an unknown review mode is not a pass", r.returncode != 0 and not models(), r)
+
+# Large existing file with a small edit sends header + context windows, not the whole file.
+BIG_BASE = "".join(f"line_{i} = {i}\n" for i in range(1, 601))
+BIG_HEAD = BIG_BASE.replace("line_500 = 500\n", "line_500 = 999\n")
+r = review({"src/big.py": BIG_HEAD}, base_files=None)
+# Need BIG_BASE committed on base so only line 500 changes:
+seen.clear()
+reply.update(text=json.dumps({"findings": []}), stop=None, status=200, busy=0, github={})
+with tempfile.TemporaryDirectory() as repo:
+    shutil.copytree(os.path.join(HERE, "template"), repo, dirs_exist_ok=True)
+    sh("git", "init", "-q", "-b", "main", cwd=repo)
+    base_sha = commit(repo, {"src/big.py": BIG_BASE})
+    sh("git", "checkout", "-qb", "change", cwd=repo)
+    head_sha = commit(repo, {"src/big.py": BIG_HEAD})
+    sh("git", "checkout", "-q", "main", cwd=repo)
+    settings = {
+        "PATH": os.environ["PATH"], "AI_REVIEW_PROVIDER": "openai", "AI_REVIEW_API_KEY": "k",
+        "AI_REVIEW_BASE_URL": url, "GITHUB_API_URL": url, "REPO": "o/r", "PR_NUMBER": "7", "GH_TOKEN": "t",
+    }
+    r = subprocess.run([sys.executable, "-I", ".gate/ai-review.py", base_sha, head_sha],
+                       cwd=repo, env=settings, capture_output=True, text=True)
+sent = models()[0][2]["messages"][1]["content"]
+check("large edited files send focused excerpts with line numbers", r.returncode == 0
+      and "1\tline_1 = 1" in sent and "500\tline_500 = 999" in sent
+      and "omitted" in sent and "250\tline_250 = 250" not in sent, r)
+
+# Cross-track deduplication keeps one inline comment per file:line.
+r = review({"src/auth.py": "x = 1\n"}, {"severity": "major", "file": "src/auth.py", "line": 1, "title": "dup", "scenario": "s"})
+check("duplicate findings on the same line across tracks are deduplicated",
+      r.returncode == 0 and len(models()) == 2 and len(posted()[0]["comments"]) == 1, r)
+
+# Unchanged commit + matching base meta skips calling the model completely.
+seen.clear()
+reply.update(text=json.dumps({"findings": []}), stop=None, status=200, busy=0, github={})
+with tempfile.TemporaryDirectory() as repo:
+    shutil.copytree(os.path.join(HERE, "template"), repo, dirs_exist_ok=True)
+    sh("git", "init", "-q", "-b", "main", cwd=repo)
+    base_sha = commit(repo, {"src/core.py": "a = 1\n"})
+    sh("git", "checkout", "-qb", "change", cwd=repo)
+    c1 = commit(repo, {"src/core.py": "a = 1\nb = 2\n"})
+    c2 = commit(repo, {"src/extra.py": "c = 3\n"})
+    sh("git", "checkout", "-q", "main", cwd=repo)
+    settings = {
+        "PATH": os.environ["PATH"], "AI_REVIEW_PROVIDER": "openai", "AI_REVIEW_API_KEY": "k",
+        "AI_REVIEW_BASE_URL": url, "GITHUB_API_URL": url, "REPO": "o/r", "PR_NUMBER": "7", "GH_TOKEN": "t",
+    }
+    prev_rev = {"user": {"login": "github-actions[bot]"},
+                "body": f"<!-- ai-review -->\n<!-- ai-review-meta:base={base_sha} -->\n",
+                "commit_id": c1}
+    # Same commit + same base => 0 model calls.
+    reply["github"] = {"reviews": [prev_rev]}
+    r = subprocess.run([sys.executable, "-I", ".gate/ai-review.py", base_sha, c1],
+                       cwd=repo, env=settings, capture_output=True, text=True)
+    check("unchanged commit and base skips model calls", r.returncode == 0 and not models() and not posted(), r)
+
+    # Follow-up commit c2 => incremental review (c1..c2 only).
+    seen.clear()
+    r = subprocess.run([sys.executable, "-I", ".gate/ai-review.py", base_sha, c2],
+                       cwd=repo, env=settings, capture_output=True, text=True)
+    sent = models()[0][2]["messages"][1]["content"]
+    check("follow-up commit runs incremental review", r.returncode == 0
+          and "c = 3" in sent and "+b = 2" not in sent
+          and "Incremental review" in posted()[0]["body"], r)
+
+    # With AI_REVIEW_FAIL_ON set, follow-up commit still runs full base..head review.
+    seen.clear()
+    r = subprocess.run([sys.executable, "-I", ".gate/ai-review.py", base_sha, c2],
+                       cwd=repo, env={**settings, "AI_REVIEW_FAIL_ON": "blocker"}, capture_output=True, text=True)
+    sent = models()[0][2]["messages"][1]["content"]
+    check("blocking fail-on still reviews full base..head", r.returncode == 0
+          and "+b = 2" in sent and "c = 3" in sent
+          and "Incremental review" not in posted()[0]["body"], r)
+
+# Deterministic <callers> lookup injects references outside the diff.
+seen.clear()
+reply.update(text=json.dumps({"findings": []}), stop=None, status=200, busy=0, github={})
+with tempfile.TemporaryDirectory() as repo:
+    shutil.copytree(os.path.join(HERE, "template"), repo, dirs_exist_ok=True)
+    sh("git", "init", "-q", "-b", "main", cwd=repo)
+    base_sha = commit(repo, {
+        "src/pricing.py": "def compute_discount(total):\n    return total * 0.9\n",
+        "src/checkout.py": "from pricing import compute_discount\nfinal = compute_discount(100)\n",
+    })
+    sh("git", "checkout", "-qb", "change", cwd=repo)
+    head_sha = commit(repo, {
+        "src/pricing.py": "def compute_discount(total, tier):\n    return total * 0.8\n",
+    })
+    sh("git", "checkout", "-q", "main", cwd=repo)
+    settings = {
+        "PATH": os.environ["PATH"], "AI_REVIEW_PROVIDER": "openai", "AI_REVIEW_API_KEY": "k",
+        "AI_REVIEW_BASE_URL": url, "GITHUB_API_URL": url, "REPO": "o/r", "PR_NUMBER": "7", "GH_TOKEN": "t",
+    }
+    r = subprocess.run([sys.executable, "-I", ".gate/ai-review.py", base_sha, head_sha],
+                       cwd=repo, env=settings, capture_output=True, text=True)
+    sent = models()[0][2]["messages"][1]["content"]
+    check("caller references outside the diff are injected", r.returncode == 0
+          and "<callers>" in sent and "src/checkout.py:2:" in sent
+          and "compute_discount(100)" in sent, r)
+    check("token usage is reported in the PR summary", "Usage: 1 call, 200 in (50 cached), 30 out." in posted()[0]["body"], r)
+
+    # Without PR_NUMBER, stdout is pure JSON including findings and usage.
+    seen.clear()
+    local_env = {k: v for k, v in settings.items() if k != "PR_NUMBER"}
+    r = subprocess.run([sys.executable, "-I", ".gate/ai-review.py", base_sha, head_sha],
+                       cwd=repo, env=local_env, capture_output=True, text=True)
+    parsed = json.loads(r.stdout) if r.returncode == 0 else {}
+    check("local stdout JSON includes structured usage and findings",
+          r.returncode == 0 and parsed.get("usage", {}).get("input_tokens") == 200
+          and parsed.get("usage", {}).get("cached_tokens") == 50
+          and isinstance(parsed.get("findings"), list), r)
 
 server.shutdown()
 sys.exit(1 if failed else 0)

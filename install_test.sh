@@ -197,12 +197,12 @@ keys() {
 }
 # shellcheck disable=SC2329
 picked() { keys "$1" && holds "$dest/.gate/agents" "$2"; }
-check "Enter keeps every agent checked" picked '\n' "claude gemini qwen aider continue"
-check "space unchecks the current one" picked ' \n' "gemini qwen aider continue"
-check "arrows move" picked '\e[B \e[B\e[B\e[A \n' "claude aider continue"
-check "j, k and numbers work too" picked 'jj k 5\n' "claude aider"
+check "Enter keeps every agent checked" picked '\n' "claude gemini qwen aider continue cursor opencode"
+check "space unchecks the current one" picked ' \n' "gemini qwen aider continue cursor opencode"
+check "arrows move" picked '\e[B \e[B\e[B\e[A \n' "claude aider continue cursor opencode"
+check "j, k and numbers work too" picked 'jj k 567\n' "claude aider"
 check "a unchecks all" picked 'a\n' none
-check "a again checks all" picked 'aa\n' "claude gemini qwen aider continue"
+check "a again checks all" picked 'aa\n' "claude gemini qwen aider continue cursor opencode"
 check "draws the boxes" grep -q '\[x\] claude' "$tmp/out"
 keys ' \n'
 check "and the empty ones" grep -q '\[ \] claude' "$tmp/out"
@@ -210,9 +210,57 @@ check "and the empty ones" grep -q '\[ \] claude' "$tmp/out"
 gone() { ! keys ' ' && absent "$dest/AGENTS.md"; }
 check "a terminal that closes installs nothing" gone
 
+# CI / NONINTERACTIVE skips terminal prompts cleanly.
+reset
+printf ' ' >"$tmp/tty"
+CI=true INSTALL_TTY=$tmp/tty choose
+check "CI=true skips interactive prompts" holds "$dest/.gate/agents" "claude gemini qwen aider continue cursor opencode"
+
+# Subagent model & effort configuration (flags, interactive prompt, persistence across updates).
+mkdir -p "$src/template/.claude/agents" "$src/template/.opencode/agents" "$src/template/.cursor/agents"
+cp "$here/template/.claude/agents/"*.md "$src/template/.claude/agents/"
+cp "$here/template/.opencode/agents/"*.md "$src/template/.opencode/agents/"
+cp "$here/template/.cursor/agents/"*.md "$src/template/.cursor/agents/"
+
+reset
+choose --agents claude,opencode,cursor \
+  --subagent claude:general:haiku:low \
+  --subagent claude:security:opus:max \
+  --subagent claude:reader:sonnet:low \
+  --subagent opencode:general:openai/gpt-5:low \
+  --subagent cursor:general:fast
+check "applies claude general model and effort" grep -q '^model: haiku$' "$dest/.claude/agents/dotgate-reviewer.md"
+check "applies claude general effort" grep -q '^effort: low$' "$dest/.claude/agents/dotgate-reviewer.md"
+check "applies claude security model" grep -q '^model: opus$' "$dest/.claude/agents/dotgate-security-reviewer.md"
+check "applies claude security effort" grep -q '^effort: max$' "$dest/.claude/agents/dotgate-security-reviewer.md"
+check "applies claude reader model" grep -q '^model: sonnet$' "$dest/.claude/agents/dotgate-reader.md"
+check "applies opencode model#effort" grep -q '^model: openai/gpt-5#low$' "$dest/.opencode/agents/dotgate-reviewer.md"
+check "applies cursor model" grep -q '^model: fast$' "$dest/.cursor/agents/dotgate-reviewer.md"
+check "persists subagent choices" test -s "$dest/.gate/subagents"
+
+# Updating the template preserves user subagent choices without conflict.
+echo "# updated prompt" >>"$src/template/.claude/agents/dotgate-reviewer.md"
+choose
+check "update keeps custom model without conflict" grep -q '^model: haiku$' "$dest/.claude/agents/dotgate-reviewer.md"
+check "update brings new prompt text" grep -q '# updated prompt' "$dest/.claude/agents/dotgate-reviewer.md"
+check "update creates no conflict file" absent "$dest/.claude/agents/dotgate-reviewer.md.agent-config-new"
+
+# Interactive subagent model/effort prompt works from TTY.
+reset
+printf 'sonnet\nhigh\nopus\nmax\nhaiku\nlow\n' >"$tmp/subtty"
+SUBAGENT_TTY=$tmp/subtty INSTALL_TTY=$tmp/subtty choose --agents claude
+check "interactive prompt sets claude general effort" grep -q '^effort: high$' "$dest/.claude/agents/dotgate-reviewer.md"
+check "interactive prompt sets claude security model" grep -q '^model: opus$' "$dest/.claude/agents/dotgate-security-reviewer.md"
+check "interactive prompt sets claude reader model" grep -q '^model: haiku$' "$dest/.claude/agents/dotgate-reader.md"
+
 # shellcheck disable=SC2329
 rejected() { ! choose --agents cluade && absent "$dest/AGENTS.md"; }
 reset
 check "an unknown agent installs nothing" rejected
+
+# shellcheck disable=SC2329
+bad_effort() { ! choose --agents claude --subagent claude:general:sonnet:turbo && absent "$dest/AGENTS.md"; }
+reset
+check "an invalid effort is rejected" bad_effort
 
 exit "$failed"

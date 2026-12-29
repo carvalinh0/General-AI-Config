@@ -1,0 +1,15 @@
+{
+  "id": "15-clean-guarded-auth-trap",
+  "language": "typescript",
+  "difficulty": "hard",
+  "category": "clean-trap",
+  "description": "Add allowlisted order sorting and constant-time internal token check (clean PR, 0 bugs)",
+  "base_files": {
+    "src/api/middleware.ts": "import { timingSafeEqual } from \"node:crypto\";\n\nexport function verifyBearer(header: string | undefined, expected: string): boolean {\n  if (!header || !header.startsWith(\"Bearer \")) return false;\n  const provided = Buffer.from(header.slice(7));\n  const target = Buffer.from(expected);\n  if (provided.length !== target.length) return false;\n  return timingSafeEqual(provided, target);\n}\n",
+    "src/api/orders.ts": "export interface OrderRow { id: string; created_at: string; total_cents: number; }\n"
+  },
+  "head_files": {
+    "src/api/orders.ts": "import { verifyBearer } from \"./middleware\";\n\nexport interface OrderRow { id: string; created_at: string; total_cents: number; }\n\nconst ALLOWED_COLUMNS = new Set([\"created_at\", \"total_cents\"]);\nconst ALLOWED_DIRECTIONS = new Set([\"ASC\", \"DESC\"]);\nconst MAX_LIMIT = 100;\n\nexport async function handleListOrders(\n  req: { authHeader?: string; status: string; sortBy?: string; dir?: string; limit?: number },\n  expectedToken: string,\n  queryFn: (sql: string, params: unknown[]) => Promise<OrderRow[]>,\n): Promise<OrderRow[]> {\n  if (!verifyBearer(req.authHeader, expectedToken)) {\n    throw new Error(\"Unauthorized\");\n  }\n  const sortBy = req.sortBy && ALLOWED_COLUMNS.has(req.sortBy) ? req.sortBy : \"created_at\";\n  const dir = req.dir && ALLOWED_DIRECTIONS.has(req.dir.toUpperCase()) ? req.dir.toUpperCase() : \"DESC\";\n  const rawLimit = Number.isInteger(req.limit) ? (req.limit as number) : 50;\n  const limit = Math.min(Math.max(rawLimit, 1), MAX_LIMIT);\n  const sql = `SELECT id, created_at, total_cents FROM orders WHERE status = $1 ORDER BY ${sortBy} ${dir} LIMIT $2`;\n  return await queryFn(sql, [req.status, limit]);\n}\n"
+  },
+  "gold_bugs": []
+}

@@ -7,21 +7,28 @@ curl -fsSL https://raw.githubusercontent.com/carvalinh0/dotgate/main/install.sh 
 ```
 
 - The latest release is installed. `REF=<branch or tag>` installs something else, such as `REF=main` for unreleased changes (set it on `bash`, after the pipe).
-- `--agents claude,gemini` skips the question. `all` and `none` work too.
+- `--agents claude,gemini` skips the agent prompt. `all` and `none` work too.
+- `--subagent <agent>:<general|security|reader>:<model>[:<effort>]` sets the model and effort for native read-only subagents (`claude`, `opencode`, `cursor`). Repeatable.
+- `--configure-subagents` re-prompts for subagent models and effort on an update.
+- Set `CI=true` or `NONINTERACTIVE=1` to skip all interactive prompts.
 
 ## Choosing the agents
 
-The installer asks only about agents that need files of their own. Antigravity, Codex, Copilot, Cursor and others read `AGENTS.md`, so there is nothing to choose for them.
+The installer asks about agents that need config or subagent files of their own. Antigravity, Codex, Copilot and others read `AGENTS.md` automatically.
 
 ```
-> [x] claude
-  [x] gemini
-  [ ] qwen
-  [ ] aider
-  [ ] continue
+❯ [x] claude     CLAUDE.md, permissions, skills, subagents
+  [x] gemini     GEMINI.md
+  [ ] qwen       .qwen/settings.json
+  [ ] aider      .aider.conf.yml
+  [ ] continue   .continue/rules/agents.md
+  [ ] cursor     .cursor/agents/ subagents
+  [ ] opencode   .opencode/agents/ subagents
 ```
 
 Arrows (or `j`/`k`) move, space or the number checks a box, `a` checks all or none, Enter confirms. All start checked.
+
+For each selected provider that supports native subagents (`claude`, `opencode`, `cursor`), the installer also lets you pick the **model** and **effort** level for `dotgate-reviewer` (General / incremental fixes), `dotgate-security-reviewer` (Security), and `dotgate-reader` (low-cost bulk reader for large files), saving your choices in `.gate/subagents` so updates preserve them without conflicts.
 
 The choice is saved in `.gate/agents` and reused on updates. Run again with another list to change it: files of a dropped agent are removed if you have not touched them.
 
@@ -51,11 +58,13 @@ Run the install command again, then review the diff.
 | `.gate/review.sh` | runs the guard and checks, lists the reviewers |
 | `.gate/test-guard.sh` | blocks removed or skipped tests and changes to the gate or instructions |
 | `.gate/hooks/pre-push` | runs the review before a push |
+| `.gate/hooks/shunt.py` | Claude Code `PreToolUse` hook: blocks unbounded large-file/lockfile reads (redirecting to `dotgate-reader`) and `--no-verify` |
 | `.gate/test.sh` | the gate's own tests |
 | `.gate/ai-review.py` | the optional AI review of pull requests |
+| `.gate/approval.sh` | verifies human approval of `allow-test-changes` in CI |
 | `.github/workflows/` | test guard, project checks, script linting and AI review in CI |
-| `.agents/skills/` | skills: adoption and code cleanup |
-| `.claude/`, `GEMINI.md`, `.qwen/`, `.continue/`, `.aider.conf.yml` | pointers to the general files; `.claude/` also holds permissions |
+| `.agents/skills/` | skills: adoption, on-demand `/review` (with autofix) and code cleanup |
+| `.claude/`, `GEMINI.md`, `.qwen/`, `.continue/`, `.aider.conf.yml`, `.cursor/`, `.opencode/` | agent pointers, permissions, skill pointers and read-only review subagents |
 
 ## Compatible agents
 

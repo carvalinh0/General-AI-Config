@@ -1,0 +1,33 @@
+{
+  "id": "09-go-defer-loop-and-slice-alias",
+  "language": "go",
+  "difficulty": "hard",
+  "category": "correctness",
+  "description": "Add batch file reader and packet frame builder helper",
+  "base_files": {
+    "pkg/archive/batch.go": "package archive\n"
+  },
+  "head_files": {
+    "pkg/archive/batch.go": "package archive\n\nimport (\n\t\"io\"\n\t\"os\"\n)\n\nfunc ReadAllFiles(paths []string) ([][]byte, error) {\n\tout := make([][]byte, 0, len(paths))\n\tfor _, p := range paths {\n\t\tf, err := os.Open(p)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tdefer f.Close()\n\t\tb, err := io.ReadAll(f)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tout = append(out, b)\n\t}\n\treturn out, nil\n}\n\nfunc BuildFrame(prefix []byte, payload []byte) []byte {\n\treturn append(prefix, payload...)\n}\n"
+  },
+  "gold_bugs": [
+    {
+      "id": "defer-inside-loop",
+      "file": "pkg/archive/batch.go",
+      "lines": [10, 21],
+      "severity": "major",
+      "category": "correctness",
+      "summary": "defer f.Close() inside the loop keeps every opened file descriptor alive until ReadAllFiles returns, risking FD exhaustion on large batches",
+      "match_any": ["defer", "file descriptor", "fd", "leak", "close", "loop", "exhaust"]
+    },
+    {
+      "id": "slice-aliasing-mutation",
+      "file": "pkg/archive/batch.go",
+      "lines": [25, 27],
+      "severity": "major",
+      "category": "correctness",
+      "summary": "append(prefix, payload...) mutates the caller's underlying backing array whenever cap(prefix) > len(prefix), corrupting shared slices",
+      "match_any": ["backing array", "alias", "cap(", "capacity", "mutate", "overwrite", "shared"]
+    }
+  ]
+}

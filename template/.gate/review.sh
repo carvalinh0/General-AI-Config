@@ -9,6 +9,8 @@
 #        ALLOW_TEST_CHANGES=1 the test guard warns instead of failing
 #        review.sh --reviewers <base> <head>
 #                             only names the reviewers, for ai-review.py
+#        review.sh --diff [<base> [<head>]] [-- <paths...>]
+#                             filtered diff (no lockfiles/assets), untracked included
 set -euo pipefail
 
 root=$(git rev-parse --show-toplevel)
@@ -138,7 +140,7 @@ small() {
 # Instructions to agents are Markdown, but they are not documentation.
 fast_path() {
   local docs='\.(md|mdx|txt)$|(^|/)(tests?|__tests__|spec)/.*\.(go|rs|py|rb|php|java|kt|swift|dart|cs|[cm]?[jt]sx?)$|(_test\.(go|dart|py|rb|exs)|_spec\.rb|Tests?\.(java|kt|cs|php|swift)|\.(test|spec)\.[cm]?[jt]sx?|(^|/)test_[^/]*\.py)$'
-  local rules='(^|/)(AGENTS|CLAUDE|GEMINI|REVIEW|WARP)\.md$|^\.(claude|agents|gate|qwen|continue|cursor)/|^\.github/(copilot-instructions\.md|(instructions|skills|agents)/)|^\.(aider\.conf\.yml|cursorrules|windsurfrules|clinerules)$|(^|/)requirements[^/]*\.txt$'
+  local rules='(^|/)(AGENTS|CLAUDE|GEMINI|REVIEW|WARP)\.md$|^\.(claude|agents|gate|qwen|continue|cursor|opencode)/|^\.github/(copilot-instructions\.md|(instructions|skills|agents)/)|^\.(aider\.conf\.yml|cursorrules|windsurfrules|clinerules)$|(^|/)requirements[^/]*\.txt$'
   [ -z "${NON_CODE_PATHS:-}" ] || docs="$docs|$NON_CODE_PATHS"
   [ "${FULL:-}" != 1 ] || {
     full_gate "FULL=1"
@@ -149,12 +151,38 @@ fast_path() {
   only_low_risk && no_sensitive_area && no_dangerous_calls && small
 }
 
+# Keep in sync with ASSETS and LOCKFILES in ai-review.py.
+OMITTED_RE='(^|/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lock|Cargo\.lock|poetry\.lock|uv\.lock|Gemfile\.lock|go\.sum|pubspec\.lock|composer\.lock|Podfile\.lock|Package\.resolved)$|\.(png|jpe?g|gif|webp|avif|ico|bmp|pdf|woff2?|ttf|otf|mp3|mp4|webm|wav|ogg|zip|gz|7z|jar|keystore)$'
+DIFF_EXCLUDES=(
+  ':(exclude,icase)*.png' ':(exclude,icase)*.jpg' ':(exclude,icase)*.jpeg'
+  ':(exclude,icase)*.gif' ':(exclude,icase)*.webp' ':(exclude,icase)*.avif'
+  ':(exclude,icase)*.ico' ':(exclude,icase)*.bmp' ':(exclude,icase)*.pdf'
+  ':(exclude,icase)*.woff' ':(exclude,icase)*.woff2' ':(exclude,icase)*.ttf'
+  ':(exclude,icase)*.otf' ':(exclude,icase)*.mp3' ':(exclude,icase)*.mp4'
+  ':(exclude,icase)*.webm' ':(exclude,icase)*.wav' ':(exclude,icase)*.ogg'
+  ':(exclude,icase)*.zip' ':(exclude,icase)*.gz' ':(exclude,icase)*.7z'
+  ':(exclude,icase)*.jar' ':(exclude,icase)*.keystore'
+  ':(exclude)package-lock.json' ':(exclude)*/package-lock.json'
+  ':(exclude)pnpm-lock.yaml' ':(exclude)*/pnpm-lock.yaml'
+  ':(exclude)yarn.lock' ':(exclude)*/yarn.lock'
+  ':(exclude)bun.lock' ':(exclude)*/bun.lock'
+  ':(exclude)Cargo.lock' ':(exclude)*/Cargo.lock'
+  ':(exclude)poetry.lock' ':(exclude)*/poetry.lock'
+  ':(exclude)uv.lock' ':(exclude)*/uv.lock'
+  ':(exclude)Gemfile.lock' ':(exclude)*/Gemfile.lock'
+  ':(exclude)go.sum' ':(exclude)*/go.sum'
+  ':(exclude)pubspec.lock' ':(exclude)*/pubspec.lock'
+  ':(exclude)composer.lock' ':(exclude)*/composer.lock'
+  ':(exclude)Podfile.lock' ':(exclude)*/Podfile.lock'
+  ':(exclude)Package.resolved' ':(exclude)*/Package.resolved'
+)
+
 reviewer() {
   if [ -n "$1" ] && LC_ALL=C grep -qiE "$1" "$scratch/changed"; then echo "  - $2"; fi
 }
 
 list_reviewers() {
-  local reason
+  local reason listed has_security=0 has_general=0 sec_files sec_count omitted_count
   if reason=$(fast_path); then
     step "Fast path: these paths require no reviewer"
     echo "  Unless the meaning of the change rules it out: see REVIEW.md, Fast path."
@@ -162,7 +190,40 @@ list_reviewers() {
   fi
   step "$reason"
   step "Reviewers REVIEW.md requires for these paths"
-  reviewers_for_change
+  listed=$(reviewers_for_change)
+  printf '%s\n' "$listed"
+  grep -qxF '  - Security' <<<"$listed" && has_security=1
+  grep -qvxF '  - Security' <<<"$listed" && has_general=1
+  if [ "${FULL:-}" = 1 ]; then
+    echo "  Plan: separate subagent per role (FULL=1)"
+  elif [ "$has_security" = 1 ] && [ "$has_general" = 1 ]; then
+    echo "  Plan: 2 subagents — 1 General (all non-security roles combined) + 1 Security"
+  elif [ "$has_security" = 1 ]; then
+    echo "  Plan: 1 subagent — Security"
+  else
+    echo "  Plan: 1 subagent — General (all required roles combined)"
+  fi
+  echo "  Diff: bash .gate/review.sh --diff"
+  if [ "$has_security" = 1 ] && [ -n "${SECURITY_PATHS:-}" ]; then
+    sec_files=$(LC_ALL=C grep -iE "$SECURITY_PATHS" "$scratch/changed" || true)
+    if [ -n "$sec_files" ]; then
+      sec_count=$(printf '%s\n' "$sec_files" | wc -l | tr -d ' ')
+      echo "  Security-matched files ($sec_count):"
+      printf '%s\n' "$sec_files" | head -n 15 | sed 's/^/    - /'
+      [ "$sec_count" -le 15 ] || echo "    - ... ($((sec_count - 15)) more)"
+    fi
+  fi
+  omitted_count=$(LC_ALL=C grep -icE "$OMITTED_RE" "$scratch/changed" || true)
+  [ "$omitted_count" -eq 0 ] || echo "  Omitted from --diff: $omitted_count lockfile/asset file(s)"
+  split_hint
+}
+
+# A reviewer given too much skims it. Lockfiles and assets do not count.
+split_hint() {
+  local lines limit=${REVIEW_SPLIT_LINES:-1500}
+  lines=$(throwaway git diff --no-renames --numstat "$merge_base" "$snapshot" -- . "${DIFF_EXCLUDES[@]}" | awk '{ n += $1 + $2 } END { print n + 0 }')
+  [ "$lines" -le "$limit" ] ||
+    step "Large change ($lines lines, the limit is $limit): run each reviewer once per area, see REVIEW.md section 4"
 }
 
 print_reviewers() {
@@ -171,6 +232,8 @@ print_reviewers() {
   reviewer "$DATA_PATHS" "Data, migrations and concurrency"
   reviewer "$CONTRACT_PATHS" "Contract and compatibility"
   reviewer "$DELIVERY_PATHS" "Delivery"
+  # Unset in a config.sh older than this reviewer.
+  reviewer "${UI_PATHS:-}" "UI, accessibility and async state"
 }
 
 # Off the fast path, an empty list would read as nothing to review.
@@ -195,6 +258,51 @@ if [ "${1:-}" = --reviewers ]; then
   list_changed
   if ! fast_path >/dev/null; then
     reviewers_for_change
+  fi
+  exit 0
+fi
+
+if [ "${1:-}" = --diff ]; then
+  shift
+  diff_base=""
+  diff_head=""
+  diff_paths=()
+  while [ "$#" -gt 0 ]; do
+    if [ "$1" = -- ]; then
+      shift
+      diff_paths=("$@")
+      break
+    elif [ -z "$diff_base" ]; then
+      diff_base=$1
+    elif [ -z "$diff_head" ]; then
+      diff_head=$1
+    else
+      echo "usage: review.sh --diff [<base> [<head>]] [-- <paths...>]" >&2
+      exit 2
+    fi
+    shift
+  done
+  objects=$(git rev-parse --path-format=absolute --git-path objects)
+  base=${diff_base:-${BASE:-${BASE_BRANCH:-$(default_base)}}}
+  if [ -n "$diff_head" ]; then
+    mkdir "$scratch/objects"
+    merge_base=$(git merge-base "$base" "$diff_head")
+    snapshot=$diff_head
+  else
+    merge_base=$(git merge-base "$base" HEAD)
+    snapshot_tree
+  fi
+  list_changed
+  omitted=$(LC_ALL=C grep -iE "$OMITTED_RE" "$scratch/changed" || true)
+  if [ -n "$omitted" ] && [ "${#diff_paths[@]}" -eq 0 ]; then
+    printf '# Omitted lockfiles/assets:\n'
+    printf '%s\n' "$omitted" | sed 's/^/#   /'
+    printf '\n'
+  fi
+  if [ "${#diff_paths[@]}" -gt 0 ]; then
+    GIT_LITERAL_PATHSPECS=1 throwaway git -c core.quotePath=false diff --text --no-ext-diff --no-textconv --no-renames "$merge_base" "$snapshot" -- "${diff_paths[@]}"
+  else
+    throwaway git -c core.quotePath=false diff --text --no-ext-diff --no-textconv --no-renames "$merge_base" "$snapshot" -- . "${DIFF_EXCLUDES[@]}"
   fi
   exit 0
 fi

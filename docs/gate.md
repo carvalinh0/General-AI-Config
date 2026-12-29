@@ -30,4 +30,5 @@ CI blocks a merge only if the checks are required on the branch. Require `guard`
 ## Outside CI
 
 - The `pre-push` hook applies to every agent, and can be skipped with `--no-verify`.
-- The permissions in `.claude/settings.json` apply to Claude Code only.
+- In Claude Code, `.claude/settings.json` adds a `PreToolUse` shunt hook (`.gate/hooks/shunt.py`) that blocks `--no-verify` on `git commit`/`git push`, blocks raw lockfile reads/dumps, and blocks unbounded `Read` calls above `DOTGATE_SHUNT_MAX_LINES` (default `350`, redirecting to `offset`/`limit` or the `dotgate-reader` subagent). Set `DOTGATE_SHUNT=0` to disable it (for example if you already use another context-guard plugin).
+- The permissions and hooks in `.claude/settings.json` apply to Claude Code only.

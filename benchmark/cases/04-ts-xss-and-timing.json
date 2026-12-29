@@ -1,0 +1,33 @@
+{
+  "id": "04-ts-xss-and-timing",
+  "language": "typescript",
+  "difficulty": "hard",
+  "category": "security",
+  "description": "Add webhook verification and redirect link banner on admin page",
+  "base_files": {
+    "src/web/adminBanner.ts": "export function escapeHtml(input: string): string {\n  return input.replace(/&/g, \"&amp;\").replace(/</g, \"&lt;\").replace(/>/g, \"&gt;\").replace(/\"/g, \"&quot;\");\n}\n"
+  },
+  "head_files": {
+    "src/web/adminBanner.ts": "export function escapeHtml(input: string): string {\n  return input.replace(/&/g, \"&amp;\").replace(/</g, \"&lt;\").replace(/>/g, \"&gt;\").replace(/\"/g, \"&quot;\");\n}\n\nexport function verifyWebhookSecret(provided: string | null, expected: string): boolean {\n  if (!provided) return false;\n  return provided === expected;\n}\n\nexport function renderReturnBanner(label: string, returnUrl: string): string {\n  const safeLabel = escapeHtml(label);\n  const safeHref = escapeHtml(returnUrl);\n  return `<div class=\"banner\"><a href=\"${safeHref}\">${safeLabel}</a></div>`;\n}\n"
+  },
+  "gold_bugs": [
+    {
+      "id": "javascript-uri-xss",
+      "file": "src/web/adminBanner.ts",
+      "lines": [10, 14],
+      "severity": "blocker",
+      "category": "security",
+      "summary": "HTML-escaping returnUrl does not validate the URL scheme, allowing javascript: or data: URIs in href (XSS / open redirect)",
+      "match_any": ["javascript:", "scheme", "protocol", "xss", "open redirect", "href"]
+    },
+    {
+      "id": "non-constant-time-secret",
+      "file": "src/web/adminBanner.ts",
+      "lines": [5, 8],
+      "severity": "major",
+      "category": "security",
+      "summary": "Comparing webhook secret with === leaks timing information instead of using crypto.timingSafeEqual",
+      "match_any": ["timing", "constant-time", "constant time", "timingsafeequal"]
+    }
+  ]
+}

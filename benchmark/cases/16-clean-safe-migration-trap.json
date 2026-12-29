@@ -1,0 +1,16 @@
+{
+  "id": "16-clean-safe-migration-trap",
+  "language": "python",
+  "difficulty": "hard",
+  "category": "clean-trap",
+  "description": "Add safe expand-phase migration and bounded upload reader using commonpath (clean PR, 0 bugs)",
+  "base_files": {
+    "migrations/001_init.sql": "CREATE TABLE documents (\n  id BIGSERIAL PRIMARY KEY,\n  owner_id BIGINT NOT NULL,\n  storage_key TEXT NOT NULL\n);\n",
+    "src/storage/reader.py": "import os\n\nBASE_DIR = \"/var/app/uploads\"\nMAX_BYTES = 10 * 1024 * 1024\n"
+  },
+  "head_files": {
+    "migrations/002_add_checksum.sql": "ALTER TABLE documents ADD COLUMN IF NOT EXISTS sha256 TEXT NULL;\nCREATE INDEX CONCURRENTLY IF NOT EXISTS idx_documents_owner ON documents (owner_id);\n",
+    "src/storage/reader.py": "import os\n\nBASE_DIR = \"/var/app/uploads\"\nMAX_BYTES = 10 * 1024 * 1024\n\n\ndef read_upload(relative_name: str) -> bytes:\n    if not relative_name or os.path.isabs(relative_name):\n        raise ValueError(\"Invalid filename\")\n    base = os.path.realpath(BASE_DIR)\n    target = os.path.realpath(os.path.join(base, relative_name))\n    if os.path.commonpath([base, target]) != base or target == base:\n        raise PermissionError(\"Path escapes upload directory\")\n    with open(target, \"rb\") as fh:\n        data = fh.read(MAX_BYTES + 1)\n    if len(data) > MAX_BYTES:\n        raise ValueError(\"File exceeds maximum size\")\n    return data\n"
+  },
+  "gold_bugs": []
+}

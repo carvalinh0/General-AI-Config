@@ -1,0 +1,33 @@
+{
+  "id": "08-go-map-race-goroutine-leak",
+  "language": "go",
+  "difficulty": "hard",
+  "category": "concurrency",
+  "description": "Add per-IP rate limiter middleware and async backend lookup with timeout",
+  "base_files": {
+    "internal/middleware/ratelimit.go": "package middleware\n"
+  },
+  "head_files": {
+    "internal/middleware/ratelimit.go": "package middleware\n\nimport (\n\t\"context\"\n\t\"time\"\n)\n\ntype Limiter struct {\n\thits map[string]int\n}\n\nfunc NewLimiter() *Limiter {\n\treturn &Limiter{hits: make(map[string]int)}\n}\n\nfunc (l *Limiter) Allow(ip string, limit int) bool {\n\tl.hits[ip]++\n\treturn l.hits[ip] <= limit\n}\n\nfunc FetchWithTimeout(ctx context.Context, fn func() (string, error)) (string, error) {\n\ttype result struct {\n\t\tval string\n\t\terr error\n\t}\n\tch := make(chan result)\n\tgo func() {\n\t\tv, err := fn()\n\t\tch <- result{val: v, err: err}\n\t}()\n\tselect {\n\tcase <-ctx.Done():\n\t\treturn \"\", ctx.Err()\n\tcase <-time.After(2 * time.Second):\n\t\treturn \"\", context.DeadlineExceeded\n\tcase r := <-ch:\n\t\treturn r.val, r.err\n\t}\n}\n"
+  },
+  "gold_bugs": [
+    {
+      "id": "concurrent-map-race",
+      "file": "internal/middleware/ratelimit.go",
+      "lines": [16, 19],
+      "severity": "blocker",
+      "category": "concurrency",
+      "summary": "Unsynchronized concurrent read/write to l.hits map from multiple request goroutines causes a data race and fatal runtime panic",
+      "match_any": ["race", "mutex", "sync", "concurrent map", "panic", "lock"]
+    },
+    {
+      "id": "unbuffered-channel-goroutine-leak",
+      "file": "internal/middleware/ratelimit.go",
+      "lines": [21, 38],
+      "severity": "major",
+      "category": "concurrency",
+      "summary": "Sending on unbuffered channel ch blocks forever and leaks the goroutine whenever ctx.Done() or timeout triggers before fn() returns",
+      "match_any": ["goroutine leak", "leak", "unbuffered", "buffered", "blocks forever", "block"]
+    }
+  ]
+}

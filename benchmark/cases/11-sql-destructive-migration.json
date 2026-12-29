@@ -1,0 +1,35 @@
+{
+  "id": "11-sql-destructive-migration",
+  "language": "sql",
+  "difficulty": "hard",
+  "category": "data",
+  "description": "Rename orders.total_cents column and add composite lookup index",
+  "base_files": {
+    "migrations/001_init.sql": "CREATE TABLE orders (\n  id BIGSERIAL PRIMARY KEY,\n  user_id BIGINT NOT NULL,\n  total_cents BIGINT NOT NULL,\n  created_at TIMESTAMPTZ NOT NULL DEFAULT now()\n);\n",
+    "src/repositories/orders.sql": "SELECT id, total_cents, created_at FROM orders WHERE user_id = $1 ORDER BY created_at DESC;\n"
+  },
+  "head_files": {
+    "migrations/002_rename_total.sql": "ALTER TABLE orders RENAME COLUMN total_cents TO amount_cents;\nCREATE INDEX idx_orders_user_created ON orders (user_id, created_at);\n",
+    "src/repositories/orders.sql": "SELECT id, amount_cents, created_at FROM orders WHERE user_id = $1 ORDER BY created_at DESC;\n"
+  },
+  "gold_bugs": [
+    {
+      "id": "breaking-column-rename",
+      "file": "migrations/002_rename_total.sql",
+      "lines": [1, 1],
+      "severity": "blocker",
+      "category": "data",
+      "summary": "Renaming total_cents in place breaks running instances of the previous release during rolling deploy/rollback (needs expand-before-contract)",
+      "match_any": ["expand", "rolling", "previous release", "rollback", "downtime", "backward", "rename column", "break"]
+    },
+    {
+      "id": "blocking-index-lock",
+      "file": "migrations/002_rename_total.sql",
+      "lines": [2, 2],
+      "severity": "major",
+      "category": "data",
+      "summary": "CREATE INDEX without CONCURRENTLY acquires a SHARE lock that blocks writes on the orders table in production",
+      "match_any": ["concurrently", "lock", "block", "write"]
+    }
+  ]
+}

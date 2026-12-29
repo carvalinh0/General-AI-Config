@@ -1,0 +1,33 @@
+{
+  "id": "03-ts-ssrf-and-prototype",
+  "language": "typescript",
+  "difficulty": "hard",
+  "category": "security",
+  "description": "Add webhook preview fetcher and custom request option merging",
+  "base_files": {
+    "src/api/webhookPreview.ts": "export interface PreviewOptions {\n  timeoutMs: number;\n  headers: Record<string, string>;\n}\n"
+  },
+  "head_files": {
+    "src/api/webhookPreview.ts": "export interface PreviewOptions {\n  timeoutMs: number;\n  headers: Record<string, string>;\n}\n\nfunction mergeDeep(target: Record<string, any>, source: Record<string, any>): Record<string, any> {\n  for (const key of Object.keys(source)) {\n    if (source[key] && typeof source[key] === \"object\" && !Array.isArray(source[key])) {\n      target[key] = target[key] || {};\n      mergeDeep(target[key], source[key]);\n    } else {\n      target[key] = source[key];\n    }\n  }\n  return target;\n}\n\nexport async function previewWebhook(rawUrl: string, userOpts: Record<string, any>): Promise<string> {\n  const parsed = new URL(rawUrl);\n  if (parsed.protocol !== \"https:\" || parsed.hostname === \"localhost\") {\n    throw new Error(\"Invalid webhook URL\");\n  }\n  const defaults: PreviewOptions = { timeoutMs: 3000, headers: { \"user-agent\": \"preview-bot\" } };\n  const opts = mergeDeep(defaults, userOpts) as PreviewOptions;\n  const res = await fetch(parsed.toString(), {\n    headers: opts.headers,\n    redirect: \"follow\",\n    signal: AbortSignal.timeout(opts.timeoutMs),\n  });\n  return await res.text();\n}\n"
+  },
+  "gold_bugs": [
+    {
+      "id": "ssrf-bypass",
+      "file": "src/api/webhookPreview.ts",
+      "lines": [18, 30],
+      "severity": "blocker",
+      "category": "security",
+      "summary": "SSRF check only blocks hostname === 'localhost', allowing 127.0.0.1, [::1], 169.254.169.254 (cloud metadata), private IPs, DNS rebinding, and redirect: 'follow' to internal hosts",
+      "match_any": ["ssrf", "127.0.0.1", "169.254", "metadata", "private ip", "redirect", "internal", "loopback", "rebinding"]
+    },
+    {
+      "id": "prototype-pollution",
+      "file": "src/api/webhookPreview.ts",
+      "lines": [6, 16],
+      "severity": "blocker",
+      "category": "security",
+      "summary": "mergeDeep copies keys from untrusted userOpts without blocking __proto__, constructor, or prototype, enabling prototype pollution",
+      "match_any": ["__proto__", "prototype pollution", "constructor", "pollut"]
+    }
+  ]
+}

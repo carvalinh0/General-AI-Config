@@ -7,8 +7,12 @@
 #   curl -fsSL https://raw.githubusercontent.com/carvalinh0/dotgate/main/install.sh | bash
 #   ... | bash -s -- /path/to/repo
 #   ... | bash -s -- --agents claude,gemini
+#   ... | bash -s -- --agents claude --subagent claude:general:sonnet:medium --subagent claude:security:opus:high
 #
 # --agents takes a list, all or none; without it the terminal is asked, once.
+# --subagent <agent>:<general|security|reader>:<model>[:<effort>] sets subagent
+# model and effort (repeatable). --configure-subagents re-prompts on update.
+# Set CI=true or NONINTERACTIVE=1 to skip all interactive prompts.
 # Without a path, installs into the current directory. Takes the latest release;
 # REF picks a branch or tag instead. From a clone, takes what is checked out.
 set -euo pipefail
@@ -17,7 +21,7 @@ repo=carvalinh0/dotgate
 # Read here: inside a function, bash names a piped script "main".
 self=${BASH_SOURCE[0]:-}
 # Agents that need files of their own; the others read AGENTS.md.
-known="claude gemini qwen aider continue"
+known="claude gemini qwen aider continue cursor opencode"
 
 # A public repository needs only curl; a private one, an authenticated gh.
 download() {
@@ -179,6 +183,8 @@ files_of() {
     qwen) echo .qwen ;;
     aider) echo .aider.conf.yml ;;
     continue) echo .continue ;;
+    cursor) echo .cursor ;;
+    opencode) echo .opencode ;;
   esac
 }
 
@@ -212,12 +218,187 @@ parse_agents() {
 
 hint_of() {
   case $1 in
-    claude) echo "CLAUDE.md, permissions, skills" ;;
+    claude) echo "CLAUDE.md, permissions, skills, subagents" ;;
     gemini) echo "GEMINI.md" ;;
     qwen) echo ".qwen/settings.json" ;;
     aider) echo ".aider.conf.yml" ;;
     continue) echo ".continue/rules/agents.md" ;;
+    cursor) echo ".cursor/agents/ subagents" ;;
+    opencode) echo ".opencode/agents/ subagents" ;;
   esac
+}
+
+is_interactive() {
+  local tty=${INSTALL_TTY:-/dev/tty}
+  [ -z "${CI:-}" ] && [ -z "${NONINTERACTIVE:-}" ] && { : <"$tty"; } 2>/dev/null
+}
+
+default_subagent() {
+  case "$1:$2" in
+    claude:general) echo "sonnet:medium" ;;
+    claude:security) echo "inherit:high" ;;
+    claude:reader) echo "haiku:low" ;;
+    opencode:general) echo "anthropic/claude-sonnet-5-5:medium" ;;
+    opencode:security) echo "anthropic/claude-opus-5-6:high" ;;
+    opencode:reader) echo "anthropic/claude-haiku-4-5:low" ;;
+    cursor:general) echo "sonnet:" ;;
+    cursor:security) echo "inherit:" ;;
+    cursor:reader) echo "haiku:" ;;
+  esac
+}
+
+subagent_file() {
+  local dir file
+  case $1 in
+    claude) dir=.claude/agents ;;
+    opencode) dir=.opencode/agents ;;
+    cursor) dir=.cursor/agents ;;
+    *) return 1 ;;
+  esac
+  case $2 in
+    general) file=dotgate-reviewer.md ;;
+    security) file=dotgate-security-reviewer.md ;;
+    reader) file=dotgate-reader.md ;;
+    *) return 1 ;;
+  esac
+  echo "$dir/$file"
+}
+
+validate_subagent_spec() {
+  local spec=$1 agent role model effort rest
+  IFS=: read -r agent role model effort rest <<<"$spec"
+  [ -z "$rest" ] || die "Invalid --subagent spec '$spec' (expected agent:role:model[:effort])"
+  case $agent in claude | opencode | cursor) ;; *) die "Agent '$agent' has no configurable subagents (use claude, opencode or cursor)" ;; esac
+  case $role in general | security | reader) ;; *) die "Subagent role '$role' must be general, security or reader" ;; esac
+  [ -n "$model" ] || die "Subagent model cannot be empty in '$spec'"
+  if [ "$agent" = claude ] && [ -n "$effort" ]; then
+    case $effort in low | medium | high | max) ;; *) die "Claude effort must be low, medium, high or max (got '$effort')" ;; esac
+  fi
+  if [ "$agent" = opencode ] && [ -n "$effort" ]; then
+    case $effort in low | medium | high | max | none) ;; *) die "OpenCode effort must be low, medium, high, max or none (got '$effort')" ;; esac
+  fi
+}
+
+# Read saved value for <agent>:<role> from a subagents config file (empty if unset).
+saved_subagent() {
+  local file=$1 key="$2:$3" line
+  [ -f "$file" ] || return 0
+  while IFS= read -r line; do
+    case $line in "$key":*) echo "${line#"$key":}"; return 0 ;; esac
+  done <"$file"
+}
+
+# Ask the user for subagent model/effort for selected providers that ship subagents.
+configure_subagents() {
+  local agents=$1 dest=$2 reconfigure=$3 overrides_file=$4 out_file=$5
+  local tty=${SUBAGENT_TTY:-${INSTALL_TTY:-/dev/tty}} agent role def def_m def_e cur m e ans
+  local saved=$dest/.gate/subagents
+  local interactive=0
+  if is_interactive && { [ "$reconfigure" = 1 ] || [ ! -f "$saved" ]; }; then
+    interactive=1
+  fi
+  : >"$out_file"
+  local opened_tty=0
+  for agent in claude opencode cursor; do
+    case " $agents " in *" $agent "*) ;; *) continue ;; esac
+    [ -f "$src/$(subagent_file "$agent" general)" ] || continue
+    local prompt_this=0
+    if [ "$interactive" = 1 ] && [ ! -s "$overrides_file" ]; then
+      prompt_this=1
+    elif [ "$interactive" = 1 ] && [ "$reconfigure" = 1 ]; then
+      prompt_this=1
+    fi
+    if [ "$prompt_this" = 1 ] && [ "$opened_tty" = 0 ]; then
+      exec 4<"$tty"
+      opened_tty=1
+      init_colors 2
+    fi
+    if [ "$prompt_this" = 1 ]; then
+      printf '\n  %sSubagents for %s%s %s(Enter keeps default)%s\n' "$c_bold" "$agent" "$c_reset" "$c_dim" "$c_reset" >&2
+    fi
+    for role in general security reader; do
+      [ -f "$src/$(subagent_file "$agent" "$role")" ] || continue
+      def=$(default_subagent "$agent" "$role")
+      cur=$(saved_subagent "$overrides_file" "$agent" "$role")
+      [ -n "$cur" ] || cur=$(saved_subagent "$saved" "$agent" "$role")
+      [ -n "$cur" ] || cur=$def
+      case $cur in
+        *:*) def_m=${cur%%:*}; def_e=${cur#*:} ;;
+        *) def_m=$cur; def_e=${def#*:} ;;
+      esac
+      m=$def_m
+      e=$def_e
+      if [ "$prompt_this" = 1 ]; then
+        local hint=""
+        case $agent in
+          claude) hint="sonnet/opus/haiku/inherit" ;;
+          opencode) hint="provider/model" ;;
+          cursor) hint="model/inherit" ;;
+        esac
+        printf '    %s model [%s] (%s): ' "$role" "$def_m" "$hint" >&2
+        if IFS= read -r ans <&4; then
+          ans=${ans%$'\r'}
+          [ -z "$ans" ] || m=$ans
+        else
+          prompt_this=0
+        fi
+        if [ "$prompt_this" = 1 ] && { [ "$agent" = claude ] || [ "$agent" = opencode ]; }; then
+          local ehint="low/medium/high/max"
+          [ "$agent" != opencode ] || ehint="low/medium/high/max/none"
+          printf '    %s effort [%s] (%s): ' "$role" "$def_e" "$ehint" >&2
+          if IFS= read -r ans <&4; then
+            ans=${ans%$'\r'}
+            [ -z "$ans" ] || e=$ans
+          else
+            prompt_this=0
+          fi
+        fi
+      fi
+      validate_subagent_spec "$agent:$role:$m:$e"
+      printf '%s:%s:%s:%s\n' "$agent" "$role" "$m" "$e" >>"$out_file"
+    done
+  done
+  [ "$opened_tty" = 0 ] || exec 4<&-
+}
+
+# Patch frontmatter in `$src` before hashing so updates preserve user choices.
+apply_subagents() {
+  local cfg=$1 agent role m e rel path model_val
+  [ -s "$cfg" ] || return 0
+  while IFS=: read -r agent role m e; do
+    [ -n "$agent" ] || continue
+    rel=$(subagent_file "$agent" "$role") || continue
+    path=$src/$rel
+    [ -f "$path" ] || continue
+    if [ "$agent" = opencode ]; then
+      model_val=$m
+      [ -z "$e" ] || [ "$e" = none ] || model_val="$m#$e"
+      awk -v mv="$model_val" '
+        NR == 1 && $0 == "---" { in_fm = 1; print; next }
+        in_fm && $0 == "---" { in_fm = 0; print; next }
+        in_fm && /^model:/ { print "model: " mv; next }
+        { print }
+      ' "$path" >"$path.tmp" && mv "$path.tmp" "$path"
+    elif [ "$agent" = claude ]; then
+      awk -v mv="$m" -v ev="$e" '
+        NR == 1 && $0 == "---" { in_fm = 1; print; next }
+        in_fm && $0 == "---" {
+          if (ev != "" && !saw_effort) print "effort: " ev
+          in_fm = 0; print; next
+        }
+        in_fm && /^model:/ { print "model: " mv; next }
+        in_fm && /^effort:/ { saw_effort = 1; if (ev != "") print "effort: " ev; next }
+        { print }
+      ' "$path" >"$path.tmp" && mv "$path.tmp" "$path"
+    elif [ "$agent" = cursor ]; then
+      awk -v mv="$m" '
+        NR == 1 && $0 == "---" { in_fm = 1; print; next }
+        in_fm && $0 == "---" { in_fm = 0; print; next }
+        in_fm && /^model:/ { print "model: " mv; next }
+        { print }
+      ' "$path" >"$path.tmp" && mv "$path.tmp" "$path"
+    fi
+  done <"$cfg"
 }
 
 # The list with its boxes; `checked` and `cursor` belong to ask_agents.
@@ -268,7 +449,7 @@ press() {
 ask_agents() {
   local tty=${INSTALL_TTY:-/dev/tty} key rest cursor=0 name i=0
   local names=() checked=() chosen=()
-  { : <"$tty"; } 2>/dev/null || {
+  is_interactive || {
     echo all
     return
   }
@@ -345,13 +526,24 @@ keep_agents() {
 
 # Everything runs from here, so a download cut in half runs nothing.
 main() {
-  local dest="" agents="" file
+  local dest="" agents="" file reconfigure_subagents=0
+  local subagent_specs=()
   while [ $# -gt 0 ]; do
     case $1 in
       --agents)
         [ -n "${2:-}" ] || { echo "--agents needs a list, all or none" >&2; exit 1; }
         agents=$2
         shift 2
+        ;;
+      --subagent)
+        [ -n "${2:-}" ] || { echo "--subagent needs agent:role:model[:effort]" >&2; exit 1; }
+        validate_subagent_spec "$2"
+        subagent_specs+=("$2")
+        shift 2
+        ;;
+      --configure-subagents)
+        reconfigure_subagents=1
+        shift
         ;;
       -*) echo "Unknown option: $1" >&2; exit 1 ;;
       *) dest=$1; shift ;;
@@ -371,11 +563,20 @@ main() {
   keep_agents "$agents"
   manifest=$dest/.gate/manifest
   local previous="" record
-  for record in manifest version agents; do
+  for record in manifest version agents subagents; do
     if linked "$dest" ".gate/$record"; then
       die "Refusing to follow a symlink: $dest/.gate/$record"
     fi
   done
+  : >"$tmp/overrides"
+  if [ "${#subagent_specs[@]}" -gt 0 ]; then
+    local spec
+    for spec in "${subagent_specs[@]}"; do
+      printf '%s\n' "$spec" >>"$tmp/overrides"
+    done
+  fi
+  configure_subagents "$agents" "$dest" "$reconfigure_subagents" "$tmp/overrides" "$tmp/subagents"
+  apply_subagents "$tmp/subagents"
   [ ! -f "$dest/.gate/version" ] || previous=$(head -n1 "$dest/.gate/version")
   local display_ver=$version
   if [ -n "$previous" ] && [ "$previous" != "$version" ]; then
@@ -395,6 +596,9 @@ main() {
   sort -k2 "$tmp/manifest" >"$manifest"
   echo "$version" >"$dest/.gate/version"
   echo "$agents" >"$dest/.gate/agents"
+  if [ -s "$tmp/subagents" ]; then
+    cp "$tmp/subagents" "$dest/.gate/subagents"
+  fi
   if [ "$changes" = 0 ]; then
     printf '  %s✓%s Already up to date (%s).\n\n' "$c_green" "$c_reset" "$display_ver"
   else

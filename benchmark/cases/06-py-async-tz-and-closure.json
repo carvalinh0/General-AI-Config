@@ -1,0 +1,33 @@
+{
+  "id": "06-py-async-tz-and-closure",
+  "language": "python",
+  "difficulty": "hard",
+  "category": "correctness",
+  "description": "Schedule tenant expiration reminders with asyncio tasks",
+  "base_files": {
+    "src/jobs/reminders.py": "from datetime import datetime\n"
+  },
+  "head_files": {
+    "src/jobs/reminders.py": "import asyncio\nfrom datetime import datetime\nfrom typing import Callable, Awaitable\n\n\ndef is_expired(expires_at_iso: str) -> bool:\n    expires_at = datetime.fromisoformat(expires_at_iso)\n    return datetime.now() >= expires_at\n\n\nasync def build_reminder_callbacks(\n    tenants: list[dict],\n    send_notice: Callable[[str], Awaitable[None]],\n) -> list[Callable[[], Awaitable[None]]]:\n    callbacks = []\n    for tenant in tenants:\n        if is_expired(tenant[\"expires_at\"]):\n            callbacks.append(lambda: send_notice(tenant[\"id\"]))\n    return callbacks\n"
+  },
+  "gold_bugs": [
+    {
+      "id": "naive-vs-aware-datetime",
+      "file": "src/jobs/reminders.py",
+      "lines": [6, 8],
+      "severity": "major",
+      "category": "correctness",
+      "summary": "datetime.now() is timezone-naive while ISO timestamps with Z or offset are timezone-aware, raising TypeError or miscomputing expiration across time zones",
+      "match_any": ["naive", "timezone", "time zone", "utc", "aware", "typeerror", "offset"]
+    },
+    {
+      "id": "late-binding-loop-closure",
+      "file": "src/jobs/reminders.py",
+      "lines": [16, 18],
+      "severity": "major",
+      "category": "correctness",
+      "summary": "Lambda inside the loop captures loop variable `tenant` by reference (late binding), so every callback notifies only the last tenant in `tenants`",
+      "match_any": ["closure", "late binding", "late-binding", "loop variable", "last tenant", "reference", "default arg"]
+    }
+  ]
+}

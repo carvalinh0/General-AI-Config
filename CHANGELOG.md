@@ -2,6 +2,23 @@
 
 Versions follow [semantic versioning](https://semver.org). While the version is 0.x, a minor release may require manual steps; they are listed under it.
 
+## 0.9.0 - 2026-12-29
+
+- Native read-only subagents (`dotgate-reviewer`, `dotgate-security-reviewer`, `dotgate-reader`) for Claude Code (`.claude/agents/` with `model`, `effort` and `disallowedTools`), OpenCode (`.opencode/agents/` with `model#effort` and read-only `permissions`) and Cursor (`.cursor/agents/` with `model`). `install.sh` now supports `cursor` and `opencode`, lets you choose model and effort per provider (persisted in `.gate/subagents` and overridable via `--subagent` / `--configure-subagents`), and skips prompts when `CI=true` or `NONINTERACTIVE=1`.
+- Claude Code `PreToolUse` shunt & gate-guard hook (`.gate/hooks/shunt.py` wired in `.claude/settings.json`, inspired by Spotify's `shunt`): blocks unbounded `Read` calls over 350 lines (redirecting to `offset`/`limit` or the cheap `dotgate-reader` subagent, which is exempt), blocks lockfile reads/dumps, and blocks `git commit`/`git push --no-verify` (`DOTGATE_SHUNT=0` disables; `DOTGATE_SHUNT_MAX_LINES` tunes the cutoff).
+- Dedicated on-demand `/review` skill (`.agents/skills/review/SKILL.md` + `.claude/skills/review/SKILL.md`) with guided autofix, incremental re-verification and false-positive learnings recorded in `AGENTS.md`.
+- `ai-review.py`: deterministic `<callers>` lookup outside the diff via `git grep` on modified symbols, plus normalized token/cache `usage` reporting in PR summaries and local JSON stdout.
+- Added a Martian-style multilingual code review benchmark suite (`benchmark/run.py` + 16 hard multi-file cases across TypeScript, Python, Go, Rust, SQL, YAML/Actions, Dockerfile, React/UI and clean false-positive traps) measuring Recall, Precision, F1, F2 and tokens per true bug.
+- Token-efficient local reviews (`REVIEW.md`, `review.sh`): default to at most 2 subagents — 1 **General** subagent combining all required non-security checklists + 1 isolated **Security** subagent only when triggered (`FULL=1` still runs each role separately). Added `bash .gate/review.sh --diff` (excluding lockfiles/assets, including untracked files, supporting incremental `<rev>` diffs and path filters), dropped reading `REVIEW.md` inside reviewers, added a self-verification check before reporting findings, and made post-fix verification incremental.
+- Token-efficient CI reviews (`ai-review.py`): default `AI_REVIEW_MODE=bundled` (max 2 calls: General + optional Security; set `AI_REVIEW_MODE=split` for one call per role), focused numbered excerpts (header + hunk context) for large edited files, self-verification rubric, cross-track deduplication on the same `file:line`, zero model calls on unchanged commit+base (e.g. PR title/body edits), and incremental `prev..head` reviews on follow-up commits when `AI_REVIEW_FAIL_ON` is unset.
+- `review.sh` & `config.sh`: lockfiles/assets no longer count toward `REVIEW_SPLIT_LINES`; narrowed noisy `config` in `DELIVERY_PATHS` and removed `locales` from `CONTRACT_PATHS`.
+- `docs/tools.md`: added optional per-machine recommended skills (`grill-me`, `ponytail`, `impeccable`).
+- `REVIEW.md`: every finding, minors included, is reported in a table as fixed, dismissed or open, and the user is asked whether to fix the open ones (all, some or none). Findings from review bots go through the same steps.
+- New reviewer **UI, accessibility and async state** (4.6), chosen by `UI_PATHS`.
+- Reviewers that cannot read the diff answer `NOT REVIEWED` and count as not run. `review.sh` asks for one reviewer per area above `REVIEW_SPLIT_LINES` (1500), and fixes are reviewed too.
+
+Updating: add `UI_PATHS` and, if 1500 does not suit you, `REVIEW_SPLIT_LINES` to your `.gate/config.sh`, and section 4.6 to your `REVIEW.md`. Without `UI_PATHS` the new reviewer is never asked for.
+
 ## 0.8.0 - 2026-12-29
 
 - Disable AI commit and pull request attribution by default: Claude Code (`attribution: { commit: "", pr: "" }`), Qwen Code (`general.gitCoAuthor`), Aider (`attribute-*: false`) and `AGENTS.md` section 8 for every other agent (unless the repository explicitly requires it).

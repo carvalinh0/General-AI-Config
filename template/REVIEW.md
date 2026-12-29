@@ -22,7 +22,7 @@ Then this is all of it:
 
 1. `git fetch`, then branch from the base branch. Use a worktree if the current tree holds somebody else's work.
 2. Look for earlier decisions and gotchas on the area.
-3. State the success criteria, and who could be hurt: which clients, which data, which old versions.
+3. State the success criteria, and who could be hurt: which callers, users, stored data or old versions.
 4. For a bug: write the test that reproduces it and watch it fail.
 
 ## 2. Automated checks
@@ -40,9 +40,9 @@ It runs the test guard, the checks in `.gate/config.sh` for the areas touched, t
 
 ### Seeing it work
 
-Tests with fakes do not prove the product works. For anything a user can see, run it and use it: the happy path, empty state, error state, signed out, a second account that must **not** see the data, more than one page of results.
+Tests with fakes do not prove the product works. Exercise the real entry point as a user or caller would: the happy path, empty or invalid input, error paths, boundaries and permission or state transitions relevant to this project.
 
-Point everything at local services first. Check that no inherited environment variable points at production. Never load-test production.
+Point everything at local or isolated environments first. Check that no inherited environment variable points at production or live data.
 
 ## 3. Risk and reviewers
 
@@ -52,14 +52,16 @@ The list the script prints is the minimum: add any that the meaning of the chang
 |---|---|
 | "Fast path", or only documentation, comments or copy | section 2 |
 | Any code | section 2, a code review, **Correctness** (4.2) |
-| Auth, sessions, permissions, visibility, uploads, redirects, rate limits, telemetry, any new input | also a security review and **Security** (4.1) |
-| Database, migrations, queues, workers, cache | also **Data** (4.3) |
-| Endpoints, response shapes, shared models, screens | also **Contract** (4.4) |
-| CI, scripts, containers, infrastructure, config, env vars, dependencies, native builds | also **Delivery** (4.5) |
+| Trust boundaries, auth, permissions, untrusted input, files/uploads, network, secrets, telemetry | also a security review and **Security** (4.1) |
+| Persistence, schemas, migrations, queues, workers, cache, shared state | also **Data** (4.3) |
+| Public surface: APIs, CLI flags/output, exported types, file formats, UI contracts | also **Contract** (4.4) |
+| CI, scripts, packaging, builds, containers, infrastructure, config, env vars, dependencies | also **Delivery** (4.5) |
 
 ## 4. Reviewer prompts
 
 Run every required reviewer as its own subagent, in parallel, **after** section 2 passes. A tool without subagents runs each prompt as a separate pass. This file is the user's standing request to spawn them.
+
+During adoption, specialize the bullet points inside each applicable role for this project (keep the `### 4.X` headings intact: `.gate/ai-review.py` matches them). Disable areas that do not exist here by setting their `*_PATHS` to empty in `.gate/config.sh`.
 
 Send the preamble plus one role. Fill in `<...>`, and do not tell the reviewer what you think of the change.
 
@@ -92,75 +94,77 @@ If you find nothing, list what you checked. Do not report style.
 ### 4.1 Security
 
 ```text
-Role: security reviewer. Follow every input the change accepts to where it is
-used. Check:
-- authentication and authorisation on each route, enforced where data is read;
-  try another user's id (IDOR), signed out, suspended, a revoked session
-- private or deleted content reachable through another path: lists, search,
-  feeds, sitemaps, share links, notifications, counts
-- SQL/command injection, XSS, open redirect, SSRF, path traversal
-- tokens, one-time codes and secrets in logs, traces, errors, URLs, cache keys
-- uploads: type, size, metadata stripped before storage
-- rate limits on anything guessable or expensive; unbounded input or result
-- races that bypass a check: check-then-write, reused codes
-- enumeration through differing errors; secrets committed or sent to a client
+Role: security reviewer. Follow every untrusted input the change accepts to
+where it is used. Check:
+- trust boundaries, access control and permissions enforced where data or
+  actions are accessed, not only at the edge
+- private, hidden or deleted data reachable through another path or output
+- injection and unsafe handling: shell/command, SQL, XSS/HTML, path traversal,
+  SSRF, open redirect, unsafe deserialization or template evaluation
+- tokens, keys, credentials and sensitive data in logs, errors, traces,
+  outputs, URLs or committed files
+- untrusted files, archives or payloads: type/size limits, unbounded memory,
+  CPU or disk use
+- races that bypass a check (TOCTOU, check-then-act, reused one-time values)
 ```
 
 ### 4.2 Correctness and regression
 
 ```text
 Role: correctness reviewer. Check:
-- nil, empty, zero, very large, duplicated, unicode, time zone boundaries
-- every error path: nothing swallowed, no partial write, a usable message
-- swapped arguments of the same type
-- paging: page limits, unique tie-breaker in ordering, server-side filters
-- clients: late or stale responses, account switch, double tap, offline,
-  disposed or unmounted views
-- state transitions: create, publish, edit, unshare, delete
-- every other caller of what changed, including paths kept for old clients
-- tests: would each fail without the change? do fakes behave like the server?
+- null/nil, empty, zero, very large, duplicated, unicode, encoding, path and
+  time zone boundaries
+- every error path: nothing swallowed, no partial write or leaked resource,
+  a clear error message or exit status
+- swapped arguments of the same type; off-by-one and ordering edge cases
+- state transitions, cancellation, retries, stale state and re-entrancy
+- every other caller or consumer of what changed, including compatibility paths
+- tests: would each fail without the change? do fakes match real behaviour?
 ```
 
 ### 4.3 Data, migrations and concurrency
 
 ```text
 Role: data reviewer. Check:
-- the previous release runs against the new schema; no contract migration in the
-  same deploy as its expand
-- locks and run time of each statement on a large, live table
-- transactions around writes that belong together; concurrent writes to a row
-- new queries: indexes used, N+1, unbounded scans
-- deletes: nothing orphaned in other tables or object storage
-- jobs: safe to run twice and out of order; old worker with new API and reverse
-- cache: invalidated on every write, never serving one user's data to another
-- database behaviour is tested against a real database
+- backward-compatible storage/schema changes: existing data and the previous
+  release still work; expand before contract across separate releases
+- atomicity, transactions, file locking and concurrent reads/writes to shared
+  state
+- performance on realistic scale: indexes, N+1 patterns, unbounded scans or
+  memory growth
+- cleanup and deletes: no orphaned records, files or resources
+- idempotency and ordering for retries, background jobs or pipelines
+- caches and derived state: invalidated on write, properly scoped/isolated
+- storage behaviour tested against the real engine or filesystem, not only mocks
 ```
 
 ### 4.4 Contract and compatibility
 
 ```text
-Role: client compatibility reviewer. Old clients may not be updatable. Check:
-- no field renamed, removed, retyped or newly required; no status or error code
-  changed for an existing request; new enum values do not crash old parsers
-- an old payload still works, and a test proves it
-- specification and fixtures match the code
-- every client that needs the change has it, or the pull request says why not
-- user-facing copy exists in every supported language
-- loading, empty and error states exist
+Role: contract and compatibility reviewer. Existing callers, users or data may
+not update at the same time. Check:
+- no public interface broken silently: signatures, flags, exit codes, output
+  formats, fields, status/error codes or enum handling
+- existing inputs, configs or payloads still work, with a test proving it
+- specs, types, docs, help text and fixtures match the code
+- every supported target, platform or consumer stays in step, or the pull
+  request states why not
+- user-facing errors, empty/loading states and localisation (if applicable)
 ```
 
 ### 4.5 Delivery
 
 ```text
 Role: release reviewer. Check:
-- every new environment variable is declared for each service that reads it and
-  has a safe behaviour when absent
-- services that deploy separately work in any order
-- images still build and health checks still answer
-- rollback: redeploying the previous release works with the new schema and data
-- workflows: least privilege, no secret exposed to pull request code, pinned
-- dependencies: needed, maintained, lockfile updated, no new install script
-- what CI does not build: say how it was verified
+- new config or environment variables are documented, validated and have safe
+  defaults when absent
+- build, packaging, container or release artifacts still build and run cleanly
+- upgrade and rollback path: reverting to the previous version works with any
+  new config, state or data
+- CI workflows and scripts: least privilege, no secret exposed to untrusted
+  code, pinned versions
+- dependencies: needed, maintained, lockfile updated, no risky install script
+- what CI does not build or test: state how it was verified
 ```
 
 ## 5. Acting on findings
@@ -181,13 +185,13 @@ Role: release reviewer. Check:
 
 The final report states: commands run and results, reviewers run and findings, what was dismissed and why, what was **not** verified, and rollout and rollback notes.
 
-## 7. Production
+## 7. Release and production
 
-Merging, deploying and applying infrastructure need the user's explicit request.
+Merging, publishing, deploying and applying infrastructure need the user's explicit request.
 
-- Before merge: PR still open and its head is the reviewed commit; CI green; new variables and services exist; migration is safe; rollback is known.
-- After merge: deployments succeeded; health check and a read-only smoke test pass; logs show nothing new; the changed flow works.
-- If broken: tell the user, redeploy the previous release, then investigate.
+- Before merge or release: PR still open and its head is the reviewed commit; CI green; required config, env vars and services exist; storage or breaking changes are safe; rollback or revert path is known.
+- After merge or release: build, deploy or publish succeeded; smoke check of the changed flow passes; logs or outputs show no new errors.
+- If broken: tell the user, revert or redeploy the previous release, then investigate.
 
 ## Project notes
 

@@ -67,18 +67,16 @@ For multi-step tasks, state a brief plan:
 2. [Step] → verify: [check]
 ```
 
-## 6. API Changes & Backward Compatibility
+## 6. Public Surface & Backward Compatibility
 
-Applies when something outside this repository, or deployed separately, consumes what you change.
+Applies to anything consumed outside this repository or across versions (APIs, CLIs, libraries, file formats, schemas, UI contracts). Adapted to this project's specifics during adoption.
 
-- **Never break a client.** Never rename, delete or retype an existing field. Deprecate it and keep serving it.
-- **Additive changes only**: optional fields or new versioned endpoints.
-- **Tolerant parsing**: clients ignore unknown fields.
-- **Contract first**: update the specification before the code.
-- **Graceful degradation**: fallback defaults and standard error payloads.
-- **Old payloads are tested** when a contract changes.
-- **Expand and contract migrations**: an expand only adds; a contract removes what a deployed expand made redundant. Never drop, rename, retype or tighten a column in an expand, and never ship a contract in the same deploy as its expand.
-- **Clients stay in step**: if the product has more than one client, a change to one gets its equivalent in the others, or the pull request says why not.
+- **Do not break existing consumers.** Never rename, remove or retype a public interface silently; deprecate it first or version the break explicitly.
+- **Prefer additive changes**: optional inputs, new commands or fields, sensible defaults.
+- **Update the contract with the code**: specifications, schemas, types, help text and examples move in the same change.
+- **Test compatibility**: existing inputs, callers or stored data still work after the change.
+- **Safe state transitions**: when persisted data or external consumers outlive a single release, roll out breaking layout or schema changes in separate steps (expand, migrate, then contract).
+- **Keep consumers in step**: if this repository ships more than one interface or target, update every affected one or note why not.
 
 ## 7. Intent-Driven Documentation
 
@@ -103,7 +101,7 @@ This repository must work without any memory tool: what everyone needs to know i
 
 - Before proposing a design, look for earlier decisions and gotchas (project memory tool if there is one, otherwise the docs and `git log`).
 - A test must fail without the fix. A filter or scope test includes an item the filter has to exclude.
-- Test fakes follow the server's behavior.
+- Test fakes match the real dependency's behavior.
 - Regenerate generated files with their generator. Drift you did not cause goes in its own commit or is reported.
 - When a mistake forced a redo, record it in "Project" below (or project memory) with the evidence. Editing this file needs the user's approval.
 

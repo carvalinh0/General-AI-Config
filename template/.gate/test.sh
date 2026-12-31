@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # The gate's own cases, in throwaway repositories.
+# Older shellcheck (0.9, as on CI runners) reports functions called by name
+# (SC2317) and scripts quoted for an inner shell (SC2016).
+# shellcheck disable=SC2016,SC2317
 set -euo pipefail
 
 # The caller (the hook, CI) may have set these: each case sets its own.
@@ -154,7 +157,7 @@ setup
 mv src/test_x.py src/x.py
 expect "a test renamed out of discovery fails" 1 "test file renamed" guard
 
-for file in .github/actions/a/action.yml setup.cfg jest.config.json vite.config.ts .gitattributes; do
+for file in .github/actions/a/action.yml setup.cfg jest.config.json vite.config.ts .gitattributes .npmrc web/.npmrc .yarnrc .yarnrc.yml .pnpmfile.cjs .pnpmfile.mjs pnpm-workspace.yaml .yarn/releases/yarn.cjs web/.yarn/plugins/p.cjs; do
   setup
   mkdir -p "$(dirname "$file")" && echo x >"$file"
   expect "a change to $file fails" 1 "changes what gets checked" guard
@@ -381,6 +384,17 @@ expect "--diff <rev> shows only incremental changes" 0 "+b = 2" bash -c 'out=$(b
 
 # PreToolUse shunt hook (context protection & gate guard).
 setup
+for skip in 'describe.skipIf(true)' 'describe.runIf(false)' 'describe.concurrent.skipIf(true)' 'describe.concurrent.skip' 'suite.skip' 'describe.concurrent.only' 'describe.if(false)' 'describe.todoIf(true)'; do
+  setup
+  mkdir tests
+  printf 'describe("g", () => {\ntest("a", () => {})\n})\n' >tests/a.test.ts
+  git add -A
+  git commit -qm suite
+  git branch -qf main HEAD
+  printf '%s("g", () => {\ntest("a", () => {})\n})\n' "$skip" >tests/a.test.ts
+  expect "$skip fails" 1 "skip added" guard
+done
+
 seq 10 >src/small.py
 seq 400 >src/large.py
 seq 50 >bun.lock
@@ -394,6 +408,39 @@ expect "shunt blocks direct Read of lockfiles" 0 "permissionDecision" shunt '{"t
 expect "shunt exempts dotgate-reader on lockfiles" 0 "" bash -c '[ -z "$(printf "{\"tool_name\":\"Read\",\"agent_type\":\"dotgate-reader\",\"tool_input\":{\"file_path\":\"bun.lock\"}}" | python3 -I .gate/hooks/shunt.py)" ]'
 expect "shunt blocks git push --no-verify" 0 "no-verify" shunt '{"tool_name":"Bash","tool_input":{"command":"git push --no-verify origin main"}}'
 expect "shunt allows normal git push" 0 "" bash -c '[ -z "$(printf "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git push origin feat\"}}" | python3 -I .gate/hooks/shunt.py)" ]'
+# $1: "blocks" or "allows"; $2: a shell command, as the agent would send it.
+# shellcheck disable=SC2329
+bash_hook() {
+  local out
+  out=$(python3 -I -c 'import json, sys; print(json.dumps({"tool_name": "Bash", "tool_input": {"command": sys.argv[1]}}))' "$2" |
+    python3 -I .gate/hooks/shunt.py)
+  case $1 in
+    blocks) [[ $out == *no-verify* ]] ;;
+    allows) [ -z "$out" ] ;;
+  esac
+}
+while IFS= read -r command; do
+  expect "shunt blocks: $command" 0 "" bash_hook blocks "$command"
+done <<'CASES'
+git commit -n -m x
+git commit -nm "fix"
+git commit -anm x
+git commit -m x -n
+git commit -m "a; b" -n
+git -c user.name=x commit -n -m x
+CASES
+while IFS= read -r command; do
+  expect "shunt allows: $command" 0 "" bash_hook allows "$command"
+done <<'CASES'
+git commit -m "add -n flag"
+git commit -m 'explain -n'
+git commit -m fix && git log -n 1
+git commit -F msg.txt | head -n 5
+git commit --no-edit
+git commit -mnotes
+git push -n origin feat
+git log --grep commit -n 1
+CASES
 expect "shunt blocks raw cat of lockfiles" 0 "permissionDecision" shunt '{"tool_name":"Bash","tool_input":{"command":"cat bun.lock"}}'
 expect "shunt allows grep on lockfiles" 0 "" bash -c '[ -z "$(printf "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"cat bun.lock | grep zod\"}}" | python3 -I .gate/hooks/shunt.py)" ]'
 expect "DOTGATE_SHUNT=0 disables shunt" 0 "" bash -c '[ -z "$(printf "{\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"src/large.py\"}}" | DOTGATE_SHUNT=0 python3 -I .gate/hooks/shunt.py)" ]'

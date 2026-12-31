@@ -2,6 +2,12 @@
 
 Versions follow [semantic versioning](https://semver.org). While the version is 0.x, a minor release may require manual steps; they are listed under it.
 
+## Unreleased
+
+- `test-guard.sh`: a change to `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `.pnpmfile.cjs`/`.mjs`, `pnpm-workspace.yaml` or `.yarn/releases/` and `.yarn/plugins/` now counts as a change to the checks (`script-shell` in `.npmrc` can make every npm script pass without running). `skipIf`/`runIf`/`todoIf`/`if`, `suite.skip` and chained forms such as `describe.concurrent.skip` count as added skips.
+- `shunt.py`: also blocks `git commit -n`.
+- `test.sh`: passes shellcheck 0.9, so the `gate` job no longer fails on runners that ship it.
+
 ## 0.9.1 - 2026-12-29
 
 - `ai-review.py` & `REVIEW.md`: replaced `"Assume there is a bug"` with balanced guidance explicitly allowing `{"findings": []}` on clean code (preventing reasoning loops and false positives), instructed models to emit one finding object per distinct defect, and expanded cross-track deduplication to ±12 lines with ≥3 shared meaningful tokens.

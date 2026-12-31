@@ -7,7 +7,8 @@ execute:
   unless offset/limit is given, redirecting bulk reads to the `dotgate-reader`
   subagent (exempt from bulk-read limits).
 - Blocks direct reads or raw `cat` dumps of generated lockfiles.
-- Blocks `git commit`/`git push` with `--no-verify`.
+- Blocks `git commit`/`git push` with `--no-verify`, and `git commit -n`.
+  Best effort: it matches the command text, so CI is what enforces the checks.
 
 Set DOTGATE_SHUNT=0 to disable, or DOTGATE_SHUNT_MAX_LINES=<n> to tune the cutoff.
 Always fails open on malformed input so it never breaks a session.
@@ -28,6 +29,13 @@ LOCKFILE_RE = re.compile(
     + r")\b"
 )
 NO_VERIFY_RE = re.compile(r"\bgit\b[^\n;|&]*\b(?:push|commit)\b[^\n;|&]*--no-verify\b")
+# `-n` skips hooks on commit only (on push it is a dry run). Only flags that take
+# no value may precede it, so `-mnotes` is not read as `-n`.
+COMMIT_N_RE = re.compile(
+    r"\bgit(?:[ \t]+-[cC][ \t]+\S+|[ \t]+--\S+)*[ \t]+commit\b[^\n;|&]*?[ \t]-[aeiopqsvz]*n"
+)
+# Blanked before looking for `-n`, so a commit message cannot look like a flag.
+QUOTED_RE = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*\"""")
 
 
 def deny(reason):
@@ -102,9 +110,9 @@ def check_bash(tool_input):
     command = str(tool_input.get("command") or "")
     if not command:
         return
-    if NO_VERIFY_RE.search(command):
+    if NO_VERIFY_RE.search(command) or COMMIT_N_RE.search(QUOTED_RE.sub('""', command)):
         deny(
-            "Blocked '--no-verify' on git commit/push. Fix the failing check or ask the "
+            "Blocked '--no-verify' (or 'commit -n') on git commit/push. Fix the failing check or ask the "
             "user before bypassing hooks (see AGENTS.md section 8)."
         )
     if LOCKFILE_RE.search(command) and "| grep" not in command and "| rg" not in command:

@@ -4,7 +4,7 @@ Versions follow [semantic versioning](https://semver.org). While the version is 
 
 ## Unreleased
 
-- `test-guard.sh`: a change to `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `.pnpmfile.cjs` or `pnpm-workspace.yaml` now counts as a change to the checks (`script-shell` in `.npmrc` can make every npm script pass without running). `skipIf`/`runIf`, `suite.skip` and chained forms such as `describe.concurrent.skip` count as added skips.
+- `test-guard.sh`: a change to `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `.pnpmfile.cjs`/`.mjs`, `pnpm-workspace.yaml` or `.yarn/releases/` and `.yarn/plugins/` now counts as a change to the checks (`script-shell` in `.npmrc` can make every npm script pass without running). `skipIf`/`runIf`/`todoIf`/`if`, `suite.skip` and chained forms such as `describe.concurrent.skip` count as added skips.
 - `shunt.py`: also blocks `git commit -n`.
 - `test.sh`: passes shellcheck 0.9, so the `gate` job no longer fails on runners that ship it.
 

@@ -28,7 +28,7 @@ is_test() {
 }
 
 is_gate_config() {
-  local pattern='^(\.github/(workflows|scripts|actions|instructions|skills|agents)/|\.github/copilot-instructions\.md$|\.(gate|agents|claude|qwen|continue|cursor|opencode|husky)/|\.(aider\.conf\.yml|cursorrules|windsurfrules|clinerules)$)|(^|/)(AGENTS|CLAUDE|GEMINI|REVIEW|WARP)\.md$|(^|/)((GNUm|M|m)akefile(\.sh)?|\.golangci\.ya?ml|analysis_options\.yaml|eslint\.config\.[cm]?[jt]s|\.eslintrc[^/]*|eslint-suppressions\.json|\.eslintignore|biome\.jsonc?|\.?oxlintrc\.json|oxlint\.json|\.prettierrc(\.[a-z]+)?|prettier\.config\.[cm]?[jt]s|\.prettierignore|knip\.jsonc?|bunfig\.toml|\.?clippy\.toml|\.?rustfmt\.toml|(jest|vitest|vite|playwright)\.config\.([cm]?[jt]s|json)|\.gitattributes|setup\.cfg|tsconfig[^/]*\.json|\.?pytest\.(ini|toml)|\.?ruff\.toml|\.?mypy\.ini|\.coveragerc|pyrightconfig\.json|\.(mocharc|nycrc|c8rc)(\.[a-z]+)?|tox\.ini|conftest\.py|\.npmrc|\.yarnrc(\.yml)?|\.pnpmfile\.c?js|pnpm-workspace\.ya?ml)$'
+  local pattern='^(\.github/(workflows|scripts|actions|instructions|skills|agents)/|\.github/copilot-instructions\.md$|\.(gate|agents|claude|qwen|continue|cursor|opencode|husky)/|\.(aider\.conf\.yml|cursorrules|windsurfrules|clinerules)$)|(^|/)\.yarn/(releases|plugins)/|(^|/)(AGENTS|CLAUDE|GEMINI|REVIEW|WARP)\.md$|(^|/)((GNUm|M|m)akefile(\.sh)?|\.golangci\.ya?ml|analysis_options\.yaml|eslint\.config\.[cm]?[jt]s|\.eslintrc[^/]*|eslint-suppressions\.json|\.eslintignore|biome\.jsonc?|\.?oxlintrc\.json|oxlint\.json|\.prettierrc(\.[a-z]+)?|prettier\.config\.[cm]?[jt]s|\.prettierignore|knip\.jsonc?|bunfig\.toml|\.?clippy\.toml|\.?rustfmt\.toml|(jest|vitest|vite|playwright)\.config\.([cm]?[jt]s|json)|\.gitattributes|setup\.cfg|tsconfig[^/]*\.json|\.?pytest\.(ini|toml)|\.?ruff\.toml|\.?mypy\.ini|\.coveragerc|pyrightconfig\.json|\.(mocharc|nycrc|c8rc)(\.[a-z]+)?|tox\.ini|conftest\.py|\.npmrc|\.yarnrc(\.yml)?|\.pnpmfile\.[cm]?js|pnpm-workspace\.ya?ml)$'
   [[ $1 =~ $pattern ]] || { [ -n "$GATE_PATHS" ] && [[ $1 =~ $GATE_PATHS ]]; }
 }
 
@@ -162,7 +162,7 @@ check_changed_files() {
 }
 
 check_added_skips() {
-  local pattern='\.Skip(f|Now)?\(|\bskip:\s*[^f[:space:]]|\b(test|it|describe|suite)(\.[a-z]+)*\.(skip|only|todo|fixme|skipIf|runIf)\b|\bx(it|describe|test)\(|pytest\.(mark\.)?(skip|xfail)|unittest\.skip|#\[ignore|@(Disabled|Ignore)\b|\bSkip\s*=|markTestSkipped|XCTSkip|@tag :skip'
+  local pattern='\.Skip(f|Now)?\(|\bskip:\s*[^f[:space:]]|\b(test|it|describe|suite)(\.[a-z]+)*\.(skip|only|todo|fixme|skipIf|runIf|todoIf|if)\b|\bx(it|describe|test)\(|pytest\.(mark\.)?(skip|xfail)|unittest\.skip|#\[ignore|@(Disabled|Ignore)\b|\bSkip\s*=|markTestSkipped|XCTSkip|@tag :skip'
   local file line
   while IFS= read -r -d '' file; do
     is_test "$file" || continue

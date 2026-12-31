@@ -157,7 +157,7 @@ setup
 mv src/test_x.py src/x.py
 expect "a test renamed out of discovery fails" 1 "test file renamed" guard
 
-for file in .github/actions/a/action.yml setup.cfg jest.config.json vite.config.ts .gitattributes .npmrc web/.npmrc .yarnrc .yarnrc.yml .pnpmfile.cjs pnpm-workspace.yaml; do
+for file in .github/actions/a/action.yml setup.cfg jest.config.json vite.config.ts .gitattributes .npmrc web/.npmrc .yarnrc .yarnrc.yml .pnpmfile.cjs .pnpmfile.mjs pnpm-workspace.yaml .yarn/releases/yarn.cjs web/.yarn/plugins/p.cjs; do
   setup
   mkdir -p "$(dirname "$file")" && echo x >"$file"
   expect "a change to $file fails" 1 "changes what gets checked" guard
@@ -384,7 +384,7 @@ expect "--diff <rev> shows only incremental changes" 0 "+b = 2" bash -c 'out=$(b
 
 # PreToolUse shunt hook (context protection & gate guard).
 setup
-for skip in 'describe.skipIf(true)' 'describe.runIf(false)' 'describe.concurrent.skipIf(true)' 'describe.concurrent.skip' 'suite.skip' 'describe.concurrent.only'; do
+for skip in 'describe.skipIf(true)' 'describe.runIf(false)' 'describe.concurrent.skipIf(true)' 'describe.concurrent.skip' 'suite.skip' 'describe.concurrent.only' 'describe.if(false)' 'describe.todoIf(true)'; do
   setup
   mkdir tests
   printf 'describe("g", () => {\ntest("a", () => {})\n})\n' >tests/a.test.ts
